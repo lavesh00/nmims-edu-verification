@@ -1,0 +1,250 @@
+"""Authentication routes."""
+from fastapi import APIRouter, Depends, HTTPException, status
+import bcrypt as _bcrypt
+
+class _BcryptHelper:
+    @staticmethod
+    def hash(password: str) -> str:
+        return _bcrypt.hashpw(password.encode("utf-8"), _bcrypt.gensalt()).decode("utf-8")
+    @staticmethod
+    def verify(password: str, hashed: str) -> bool:
+        return _bcrypt.checkpw(password.encode("utf-8"), hashed.encode("utf-8"))
+
+bcrypt = _BcryptHelper()
+from app.database import get_db, execute_query
+from app.auth import create_access_token, get_current_user, get_current_agency, get_current_admin, decode_token
+from app.models.schemas import UserSignup, UserLogin, AdminLogin, AgencyRegister, AgencyLogin, TokenResponse
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import Request
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+security = HTTPBearer(auto_error=False)
+
+
+@router.post("/signup")
+def signup(data: UserSignup, conn=Depends(get_db)):
+    """Register a new student user."""
+    existing = execute_query(conn, "SELECT id FROM users WHERE email = %s", (data.email,), fetch_one=True)
+    if existing:
+        raise HTTPException(status_code=400, detail="Email already registered")
+
+    password_hash = bcrypt.hash(data.password)
+    user = execute_query(
+        conn,
+        """INSERT INTO users (first_name, last_name, email, phone, password_hash, email_verified)
+           VALUES (%s, %s, %s, %s, %s, TRUE) RETURNING id, first_name, last_name, email, phone, user_type""",
+        (data.first_name, data.last_name, data.email, data.phone, password_hash),
+        fetch_one=True,
+    )
+    conn.commit()
+
+    token = create_access_token({"sub": str(user["id"]), "type": "student", "email": user["email"]})
+
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user_type": "student",
+        "user": {
+            "id": str(user["id"]),
+            "firstName": user["first_name"],
+            "lastName": user["last_name"],
+            "email": user["email"],
+            "phone": user["phone"],
+            "userType": "student",
+        },
+    }
+
+
+@router.post("/login")
+def login(data: UserLogin, conn=Depends(get_db)):
+    """Student login."""
+    user = execute_query(
+        conn,
+        "SELECT * FROM users WHERE email = %s AND is_active = TRUE",
+        (data.email,),
+        fetch_one=True,
+    )
+    if not user or not bcrypt.verify(data.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+
+    token = create_access_token({"sub": str(user["id"]), "type": "student", "email": user["email"]})
+
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user_type": "student",
+        "user": {
+            "id": str(user["id"]),
+            "firstName": user["first_name"],
+            "lastName": user["last_name"],
+            "email": user["email"],
+            "phone": user["phone"],
+            "userType": "student",
+        },
+    }
+
+
+@router.post("/admin/login")
+def admin_login(data: AdminLogin, conn=Depends(get_db)):
+    """Admin login."""
+    admin = execute_query(
+        conn,
+        "SELECT * FROM admin_users WHERE username = %s AND is_active = TRUE",
+        (data.username,),
+        fetch_one=True,
+    )
+    if not admin or not bcrypt.verify(data.password, admin["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+
+    token = create_access_token({"sub": str(admin["id"]), "type": "admin", "username": admin["username"]})
+
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user_type": "admin",
+        "user": {
+            "id": str(admin["id"]),
+            "username": admin["username"],
+            "fullName": admin["full_name"],
+            "email": admin["email"],
+            "role": admin["role"],
+            "userType": "admin",
+        },
+    }
+
+
+@router.post("/agency/register")
+def agency_register(data: AgencyRegister, conn=Depends(get_db)):
+    """Register a new third-party agency."""
+    existing = execute_query(conn, "SELECT id FROM agencies WHERE contact_email = %s", (data.contact_email,), fetch_one=True)
+    if existing:
+        raise HTTPException(status_code=400, detail="Email already registered")
+
+    password_hash = bcrypt.hash(data.password)
+    agency = execute_query(
+        conn,
+        """INSERT INTO agencies (
+               legal_name, agency_type, year_of_establishment, registration_license_number,
+               country_of_registration, registered_address, operational_address, website_url,
+               gst_number, pan_number, contact_first_name, contact_last_name,
+               contact_designation, contact_email, contact_mobile, contact_alternate_phone,
+               password_hash, email_verified, registration_status, is_active
+           ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,TRUE,'Pending',FALSE)
+           RETURNING id, legal_name, contact_email, contact_first_name, contact_last_name, registration_status""",
+        (
+            data.legal_name, data.agency_type, data.year_of_establishment,
+            data.registration_license_number, data.country_of_registration,
+            data.registered_address, data.operational_address, data.website_url,
+            data.gst_number, data.pan_number, data.contact_first_name,
+            data.contact_last_name, data.contact_designation, data.contact_email,
+            data.contact_mobile, data.contact_alternate_phone, password_hash,
+        ),
+        fetch_one=True,
+    )
+    conn.commit()
+
+    return {
+        "message": "Registration submitted. Please wait for admin approval before logging in.",
+        "agency": {
+            "id": str(agency["id"]),
+            "legalName": agency["legal_name"],
+            "contactEmail": agency["contact_email"],
+            "registrationStatus": agency["registration_status"],
+        },
+    }
+
+
+@router.post("/agency/login")
+def agency_login(data: AgencyLogin, conn=Depends(get_db)):
+    """Agency login - only works if admin has approved."""
+    agency = execute_query(
+        conn,
+        "SELECT * FROM agencies WHERE contact_email = %s",
+        (data.email,),
+        fetch_one=True,
+    )
+    if not agency:
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    if not bcrypt.verify(data.password, agency["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    if agency["registration_status"] != "Approved":
+        raise HTTPException(
+            status_code=403,
+            detail=f"Your registration is {agency['registration_status']}. Please wait for admin approval.",
+        )
+    if not agency["is_active"]:
+        raise HTTPException(status_code=403, detail="Your account is deactivated.")
+
+    token = create_access_token({
+        "sub": str(agency["id"]),
+        "type": "agency",
+        "email": agency["contact_email"],
+    })
+
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user_type": "agency",
+        "user": {
+            "id": str(agency["id"]),
+            "legalName": agency["legal_name"],
+            "contactFirstName": agency["contact_first_name"],
+            "contactLastName": agency["contact_last_name"],
+            "contactEmail": agency["contact_email"],
+            "userType": "agency",
+            "companyName": agency["legal_name"],
+        },
+    }
+
+
+@router.get("/me")
+def get_me(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    conn=Depends(get_db),
+):
+    """Get current user profile based on token type."""
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    payload = decode_token(credentials.credentials)
+    user_type = payload.get("type")
+    uid = payload.get("sub")
+
+    if user_type == "student":
+        user = execute_query(conn, "SELECT * FROM users WHERE id = %s", (uid,), fetch_one=True)
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        return {
+            "userType": "student",
+            "id": str(user["id"]),
+            "firstName": user["first_name"],
+            "lastName": user["last_name"],
+            "email": user["email"],
+            "phone": user["phone"],
+        }
+    elif user_type == "admin":
+        admin = execute_query(conn, "SELECT * FROM admin_users WHERE id = %s", (uid,), fetch_one=True)
+        if not admin:
+            raise HTTPException(status_code=404, detail="Admin not found")
+        return {
+            "userType": "admin",
+            "id": str(admin["id"]),
+            "username": admin["username"],
+            "fullName": admin["full_name"],
+            "email": admin["email"],
+            "role": admin["role"],
+        }
+    elif user_type == "agency":
+        agency = execute_query(conn, "SELECT * FROM agencies WHERE id = %s", (uid,), fetch_one=True)
+        if not agency:
+            raise HTTPException(status_code=404, detail="Agency not found")
+        return {
+            "userType": "agency",
+            "id": str(agency["id"]),
+            "legalName": agency["legal_name"],
+            "contactFirstName": agency["contact_first_name"],
+            "contactLastName": agency["contact_last_name"],
+            "contactEmail": agency["contact_email"],
+            "companyName": agency["legal_name"],
+        }
+    else:
+        raise HTTPException(status_code=401, detail="Invalid token")

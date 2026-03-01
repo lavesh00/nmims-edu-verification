@@ -1,0 +1,104 @@
+"""JWT authentication utilities."""
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+from jose import jwt, JWTError
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from app.config import JWT_SECRET, JWT_ALGORITHM, JWT_EXPIRATION_HOURS
+from app.database import get_db, execute_query
+
+security = HTTPBearer(auto_error=False)
+
+
+def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
+    to_encode = data.copy()
+    expire = datetime.now(timezone.utc) + (expires_delta or timedelta(hours=JWT_EXPIRATION_HOURS))
+    to_encode.update({"exp": expire})
+    return jwt.encode(to_encode, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+def decode_token(token: str) -> dict:
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        return payload
+    except JWTError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
+
+
+def get_current_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    conn=Depends(get_db),
+):
+    """Returns current student user from JWT token."""
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    payload = decode_token(credentials.credentials)
+    user_type = payload.get("type")
+    user_id = payload.get("sub")
+    if user_type != "student" or not user_id:
+        raise HTTPException(status_code=401, detail="Invalid token type")
+    user = execute_query(conn, "SELECT * FROM users WHERE id = %s AND is_active = TRUE", (user_id,), fetch_one=True)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return dict(user)
+
+
+def get_current_admin(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    conn=Depends(get_db),
+):
+    """Returns current admin user from JWT token."""
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    payload = decode_token(credentials.credentials)
+    user_type = payload.get("type")
+    user_id = payload.get("sub")
+    if user_type != "admin" or not user_id:
+        raise HTTPException(status_code=401, detail="Admin access required")
+    admin = execute_query(conn, "SELECT * FROM admin_users WHERE id = %s AND is_active = TRUE", (user_id,), fetch_one=True)
+    if not admin:
+        raise HTTPException(status_code=404, detail="Admin not found")
+    return dict(admin)
+
+
+def get_current_agency(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    conn=Depends(get_db),
+):
+    """Returns current agency from JWT token."""
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    payload = decode_token(credentials.credentials)
+    user_type = payload.get("type")
+    agency_id = payload.get("sub")
+    if user_type != "agency" or not agency_id:
+        raise HTTPException(status_code=401, detail="Agency access required")
+    agency = execute_query(conn, "SELECT * FROM agencies WHERE id = %s AND is_active = TRUE", (agency_id,), fetch_one=True)
+    if not agency:
+        raise HTTPException(status_code=404, detail="Agency not found or not approved")
+    return dict(agency)
+
+
+def get_current_user_or_agency(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    conn=Depends(get_db),
+):
+    """Returns either a student user or an agency from JWT. Used for shared endpoints."""
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    payload = decode_token(credentials.credentials)
+    user_type = payload.get("type")
+    uid = payload.get("sub")
+
+    if user_type == "student":
+        user = execute_query(conn, "SELECT * FROM users WHERE id = %s AND is_active = TRUE", (uid,), fetch_one=True)
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        return {"type": "student", "id": str(user["id"]), "data": dict(user)}
+    elif user_type == "agency":
+        agency = execute_query(conn, "SELECT * FROM agencies WHERE id = %s AND is_active = TRUE", (uid,), fetch_one=True)
+        if not agency:
+            raise HTTPException(status_code=404, detail="Agency not found")
+        return {"type": "agency", "id": str(agency["id"]), "data": dict(agency)}
+    else:
+        raise HTTPException(status_code=401, detail="Invalid token type")
