@@ -99,16 +99,43 @@ Students and agencies can register via the UI.
 ## Environment Variables
 
 ### Backend (`backend/.env`)
-```
+
+Copy `backend/.env.example` to `backend/.env` and update the values:
+
+```env
+# ── Database ──
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/nmims
+
+# ── JWT Authentication ──
 JWT_SECRET=nmims-veriedu-secret-key-2024
+JWT_ALGORITHM=HS256
 JWT_EXPIRATION_HOURS=24
+
+# ── File Uploads ──
 UPLOAD_DIR=./uploads
+MAX_FILE_SIZE=10485760          # 10 MB in bytes
+
+# ── CORS ──
 CORS_ORIGINS=http://localhost:8080,http://localhost:5173
+
+# ── Email / SMTP ──
+SMTP_ENABLED=false              # Set to "true" to send real emails
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=your-email@gmail.com
+SMTP_PASSWORD=your-app-password # For Gmail, use an App Password (not your regular password)
+SMTP_FROM_NAME=NMIMS Verification Portal
+SMTP_FROM_EMAIL=your-email@gmail.com
 ```
 
+> **Email notes:**
+> - When `SMTP_ENABLED=false` (default), all emails are printed to the server console instead of being sent. This is useful during development.
+> - To send real emails, set `SMTP_ENABLED=true` and provide valid SMTP credentials.
+> - **For Gmail:** Go to [Google Account > Security > App Passwords](https://myaccount.google.com/apppasswords) to generate an App Password. You must have 2-Step Verification enabled. Use the generated 16-character password as `SMTP_PASSWORD`.
+> - The portal sends emails for: approval notifications, rejection notifications, email verification, forwarding requests to reviewers, and payment reminders.
+
 ### Frontend (`frontend/.env`)
-```
+```env
 VITE_API_URL=/api
 ```
 
