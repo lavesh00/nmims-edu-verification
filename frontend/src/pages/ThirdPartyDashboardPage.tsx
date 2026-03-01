@@ -78,11 +78,26 @@ const ThirdPartyDashboardPage = () => {
     });
   };
 
-  const handleDownloadInvoice = (appId: string) => {
-    toast({
-      title: "Invoice Downloaded",
-      description: `Invoice for ${appId} has been downloaded (simulation)`,
-    });
+  const handleDownloadInvoice = async (appId: string) => {
+    try {
+      const blob = await verificationApi.downloadInvoice(appId);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `invoice-${appId.substring(0, 8)}.html`;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast({
+        title: "Invoice Downloaded",
+        description: `Invoice for ${appId.substring(0, 8).toUpperCase()} has been downloaded.`,
+      });
+    } catch (err: any) {
+      toast({
+        title: "Download Failed",
+        description: err.message || "Could not download invoice",
+        variant: "destructive",
+      });
+    }
   };
 
   const companyName = user?.companyName || user?.legalName || "Agency";

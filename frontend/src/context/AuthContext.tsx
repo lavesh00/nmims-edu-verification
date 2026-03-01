@@ -54,7 +54,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(() => {
     localStorage.removeItem("authToken");
-    sessionStorage.removeItem("currentUser");
     setToken(null);
     setUser(null);
   }, []);
@@ -105,17 +104,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       userType: u.userType || "student",
       phone: u.phone,
     });
-    // Also set sessionStorage for backward compatibility
-    sessionStorage.setItem(
-      "currentUser",
-      JSON.stringify({
-        firstName: u.firstName,
-        lastName: u.lastName,
-        email: u.email,
-        phone: u.phone,
-        userType: "Student",
-      })
-    );
   };
 
   const adminLogin = async (username: string, password: string) => {
@@ -129,15 +117,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       userType: "admin",
       role: u.role,
     });
-    sessionStorage.setItem(
-      "currentUser",
-      JSON.stringify({
-        firstName: u.fullName || u.username,
-        lastName: "",
-        email: u.email,
-        userType: "Admin",
-      })
-    );
   };
 
   const agencyLogin = async (email: string, password: string) => {
@@ -153,16 +132,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       legalName: u.legalName,
       userType: "agency",
     });
-    sessionStorage.setItem(
-      "currentUser",
-      JSON.stringify({
-        firstName: u.contactFirstName,
-        lastName: u.contactLastName,
-        email: u.contactEmail,
-        companyName: u.companyName,
-        userType: "Third Party",
-      })
-    );
   };
 
   const signup = async (data: {
@@ -182,16 +151,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       userType: "student",
       phone: u.phone,
     });
-    sessionStorage.setItem(
-      "currentUser",
-      JSON.stringify({
-        firstName: u.firstName,
-        lastName: u.lastName,
-        email: u.email,
-        phone: u.phone,
-        userType: "Student",
-      })
-    );
   };
 
   const agencyRegister = async (data: any) => {

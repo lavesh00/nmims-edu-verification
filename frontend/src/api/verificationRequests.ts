@@ -20,4 +20,22 @@ export const verificationApi = {
     const base = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
     return `${base}/verification-requests/${requestId}/attachments/${attachmentId}`;
   },
+
+  /** Get invoice URL for a verification request (opens in new tab). */
+  getInvoiceUrl: (requestId: string): string => {
+    const base = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
+    const token = localStorage.getItem("authToken");
+    return `${base}/verification-requests/${requestId}/invoice${token ? `?token=${token}` : ""}`;
+  },
+
+  /** Fetch invoice HTML as blob for download/print. */
+  downloadInvoice: async (requestId: string): Promise<Blob> => {
+    const base = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
+    const token = localStorage.getItem("authToken");
+    const res = await fetch(`${base}/verification-requests/${requestId}/invoice`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new Error("Failed to generate invoice");
+    return res.blob();
+  },
 };

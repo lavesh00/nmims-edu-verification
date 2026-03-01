@@ -394,3 +394,98 @@ def download_attachment(request_id: str, attachment_id: str, conn=Depends(get_db
         media_type=att["mime_type"],
         filename=att["original_name"],
     )
+
+
+@router.get("/{request_id}/invoice")
+def generate_invoice(request_id: str, current_user=Depends(get_current_user_or_agency), conn=Depends(get_db)):
+    """Generate an invoice HTML for a verification request. Requires auth."""
+    req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found")
+
+    # Check ownership
+    if current_user["type"] == "student" and str(req.get("user_id")) != current_user["id"]:
+        raise HTTPException(status_code=403, detail="Not authorized")
+    if current_user["type"] == "agency" and str(req.get("agency_id")) != current_user["id"]:
+        raise HTTPException(status_code=403, detail="Not authorized")
+
+    # Get school/campus/programme names
+    school_name = campus_name = programme_name = ""
+    if req.get("school_id"):
+        s = execute_query(conn, "SELECT full_name FROM schools WHERE id = %s", (req["school_id"],), fetch_one=True)
+        school_name = s["full_name"] if s else ""
+    if req.get("campus_id"):
+        c = execute_query(conn, "SELECT name FROM campuses WHERE id = %s", (req["campus_id"],), fetch_one=True)
+        campus_name = c["name"] if c else ""
+    if req.get("programme_id"):
+        p = execute_query(conn, "SELECT name FROM programmes WHERE id = %s", (req["programme_id"],), fetch_one=True)
+        programme_name = p["name"] if p else ""
+
+    # Get payment
+    payment = execute_query(
+        conn,
+        "SELECT * FROM payments WHERE verification_id = %s ORDER BY created_at DESC LIMIT 1",
+        (request_id,),
+        fetch_one=True,
+    )
+
+    created_date = str(req["created_at"])[:10] if req.get("created_at") else "N/A"
+    paid_at = str(payment["paid_at"])[:10] if payment and payment.get("paid_at") else "N/A"
+    txn_id = payment["transaction_id"] if payment else "N/A"
+    pay_method = payment["payment_method"] if payment else "N/A"
+
+    invoice_html = f"""<!DOCTYPE html>
+<html><head><title>Invoice - {request_id[:8].upper()}</title>
+<style>
+body {{ font-family: Arial, sans-serif; margin: 40px; color: #333; }}
+.header {{ text-align: center; border-bottom: 3px solid #8B0000; padding-bottom: 15px; margin-bottom: 20px; }}
+.header h2 {{ color: #8B0000; margin: 0; }}
+.header h3 {{ color: #555; margin: 5px 0; }}
+.invoice-info {{ display: flex; justify-content: space-between; margin-bottom: 20px; }}
+.invoice-info div {{ font-size: 13px; }}
+table {{ width: 100%; border-collapse: collapse; margin: 15px 0; }}
+th, td {{ border: 1px solid #ddd; padding: 10px; text-align: left; font-size: 13px; }}
+th {{ background-color: #8B0000; color: white; }}
+.total-row {{ font-weight: bold; background-color: #f5f5f5; }}
+.footer {{ margin-top: 30px; border-top: 1px solid #ccc; padding-top: 10px; font-size: 11px; color: #666; text-align: center; }}
+@media print {{ body {{ margin: 20px; }} }}
+</style></head><body>
+<div class="header">
+  <h2>SVKM's Narsee Monjee Institute of Management Studies</h2>
+  <h3>Online Education Verification Portal - Invoice</h3>
+</div>
+<div class="invoice-info">
+  <div><strong>Invoice No:</strong> INV-{request_id[:8].upper()}<br>
+  <strong>Date:</strong> {created_date}</div>
+  <div style="text-align:right;"><strong>Status:</strong> {req['status']}<br>
+  <strong>Request Type:</strong> {req['request_type']}</div>
+</div>
+<h4 style="margin-bottom:5px;">Student Details</h4>
+<table>
+<tr><th>Field</th><th>Details</th></tr>
+<tr><td>Student Name</td><td>{req['first_name']} {req['last_name']}</td></tr>
+<tr><td>SAP/Registration No.</td><td>{req['student_number']}</td></tr>
+<tr><td>School</td><td>{school_name}</td></tr>
+<tr><td>Campus</td><td>{campus_name}</td></tr>
+<tr><td>Programme</td><td>{programme_name}</td></tr>
+<tr><td>Year of Passing</td><td>{req.get('year_of_passing', 'N/A')}</td></tr>
+<tr><td>CGPA</td><td>{req.get('cgpa', 'N/A')}</td></tr>
+</table>
+<h4 style="margin-bottom:5px;">Payment Details</h4>
+<table>
+<tr><th>Description</th><th style="text-align:right;">Amount</th></tr>
+<tr><td>Verification Fee ({req['request_type']})</td><td style="text-align:right;">Rs. {float(req['base_amount']):.2f}</td></tr>
+<tr><td>GST (18%)</td><td style="text-align:right;">Rs. {float(req['gst_amount']):.2f}</td></tr>
+<tr class="total-row"><td>Total Amount Payable</td><td style="text-align:right;">Rs. {float(req['amount_payable']):.2f}</td></tr>
+</table>
+<table>
+<tr><td><strong>Transaction ID:</strong> {txn_id}</td><td><strong>Payment Method:</strong> {pay_method}</td><td><strong>Paid On:</strong> {paid_at}</td></tr>
+</table>
+<div class="footer">
+<p>This is a computer-generated invoice from the NMIMS Online Education Verification Portal.</p>
+<p>SVKM's Narsee Monjee Institute of Management Studies (NMIMS) Deemed-to-be University</p>
+</div>
+</body></html>"""
+
+    from fastapi.responses import HTMLResponse
+    return HTMLResponse(content=invoice_html, media_type="text/html")
