@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.config import CORS_ORIGINS, UPLOAD_DIR
-from app.database import init_pool, close_pool
+from app.database import init_pool, close_pool, get_raw_conn, put_raw_conn
 from app.routes.auth_routes import router as auth_router
 from app.routes.master_routes import router as master_router
 from app.routes.verification_routes import router as verification_router
@@ -47,11 +47,42 @@ os.makedirs(os.path.join(UPLOAD_DIR, "rejection_documents"), exist_ok=True)
 os.makedirs(os.path.join(UPLOAD_DIR, "incorporation_certificates"), exist_ok=True)
 
 
+def _run_auto_migrations():
+    """Run database migrations on startup to ensure schema is up-to-date."""
+    try:
+        conn = get_raw_conn()
+        try:
+            with conn.cursor() as cur:
+                # Add tracking_number column if it doesn't exist
+                cur.execute("""
+                    DO $$
+                    BEGIN
+                        IF NOT EXISTS (
+                            SELECT 1 FROM information_schema.columns
+                            WHERE table_name = 'verification_requests' AND column_name = 'tracking_number'
+                        ) THEN
+                            ALTER TABLE verification_requests ADD COLUMN tracking_number VARCHAR(20) UNIQUE;
+                            RAISE NOTICE 'Added tracking_number column';
+                        END IF;
+                    END $$;
+                """)
+            conn.commit()
+            logger.info("Auto-migrations completed successfully.")
+        except Exception as e:
+            conn.rollback()
+            logger.warning(f"Auto-migration warning: {e}")
+        finally:
+            put_raw_conn(conn)
+    except Exception as e:
+        logger.warning(f"Could not run auto-migrations: {e}")
+
+
 @app.on_event("startup")
 def startup():
     logger.info("Starting up - initializing database pool...")
     init_pool()
     logger.info("Database pool initialized.")
+    _run_auto_migrations()
 
 
 @app.on_event("shutdown")

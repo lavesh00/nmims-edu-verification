@@ -36,6 +36,30 @@ def run_schema(conn):
     print("[OK] Schema created.")
 
 
+def run_migrations(conn):
+    """Run incremental migrations for existing databases that may be missing newer columns."""
+    migrations = [
+        # Add tracking_number column to verification_requests if it doesn't exist
+        """
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_name = 'verification_requests' AND column_name = 'tracking_number'
+            ) THEN
+                ALTER TABLE verification_requests ADD COLUMN tracking_number VARCHAR(20) UNIQUE;
+                RAISE NOTICE 'Added tracking_number column to verification_requests';
+            END IF;
+        END $$;
+        """,
+    ]
+    with conn.cursor() as cur:
+        for migration_sql in migrations:
+            cur.execute(migration_sql)
+    conn.commit()
+    print("[OK] Migrations applied.")
+
+
 def seed_master_data(conn):
     """Seed schools, campuses, school_campuses, and programmes from NMIMS XLSX data."""
 
@@ -520,6 +544,8 @@ def main():
     try:
         print("Creating schema...")
         run_schema(conn)
+        print("Running migrations...")
+        run_migrations(conn)
         print("Seeding master data...")
         seed_master_data(conn)
         print("Seeding admin user...")

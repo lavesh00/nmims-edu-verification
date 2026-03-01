@@ -52,6 +52,19 @@ def execute_query(conn, query, params=None, fetch_one=False, fetch_all=False):
         return None
 
 
+def get_raw_conn():
+    """Get a raw connection from the pool (for startup migrations). Caller must return it."""
+    p = get_pool()
+    conn = p.getconn()
+    return conn
+
+
+def put_raw_conn(conn):
+    """Return a raw connection back to the pool."""
+    p = get_pool()
+    p.putconn(conn)
+
+
 def close_pool():
     global _connection_pool
     if _connection_pool:
