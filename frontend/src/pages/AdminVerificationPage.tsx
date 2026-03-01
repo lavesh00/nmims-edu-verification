@@ -206,7 +206,7 @@ const AdminVerificationPage = () => {
               <tr className="border-b">
                 <td className="border-r p-4 font-medium">Passing Year / Department:</td>
                 <td className="p-4">
-                  {request.yearOfPassing} / {request.programName || request.programmeName}
+                  {request.yearOfPassing} / {request.programmeName}
                 </td>
               </tr>
               <tr className="border-b">
@@ -220,7 +220,7 @@ const AdminVerificationPage = () => {
               <tr>
                 <td className="border-r p-4 font-medium">Receiver Number / Email:</td>
                 <td className="p-4">
-                  <div>{request.receiverNumber || "N/A"}</div>
+                  <div>{request.contactNumber || "N/A"}</div>
                   <div>{request.receiverEmail || "N/A"}</div>
                 </td>
               </tr>
@@ -242,7 +242,7 @@ const AdminVerificationPage = () => {
                   rel="noreferrer"
                   className="text-blue-600 underline mb-2 block hover:text-blue-800"
                 >
-                  View {att.label || att.fileName || att.type || "Document"}
+                  View {att.originalName || att.fileCategory || "Document"}
                 </a>
               );
             })}

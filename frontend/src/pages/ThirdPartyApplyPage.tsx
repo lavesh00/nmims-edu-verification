@@ -192,7 +192,7 @@ const ThirdPartyApplyPage = () => {
       if (formData.semester) fd.append("semester", formData.semester);
       fd.append("contact_number", formData.contactNumber);
       fd.append("receiver_email", formData.receiverEmail);
-      fd.append("request_type", feeType === "urgent" ? "urgent" : "regular");
+      fd.append("request_type", feeType === "urgent" ? "Urgent" : "Regular");
       fd.append("requester_type", "third_party");
 
       if (degreeCertFile) {
@@ -218,7 +218,7 @@ const ThirdPartyApplyPage = () => {
       await paymentApi.callback({
         verificationId,
         transactionId: txnId,
-        status: "success",
+        status: "completed",
         bankDetails: "Payment Gateway",
       });
 
