@@ -9,6 +9,15 @@ from fastapi.responses import StreamingResponse
 from typing import Optional, Dict, Any
 import bcrypt as _bcrypt
 
+# PDF Generation imports
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import inch
+from reportlab.lib.colors import HexColor, black, white
+from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, Image, PageBreak
+from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT, TA_JUSTIFY
+from PIL import Image as PILImage
+
 class _BcryptHelper:
     @staticmethod
     def hash(password: str) -> str:
@@ -136,81 +145,226 @@ def reject_payment(request_id: str, admin=Depends(get_current_admin), conn=Depen
     return _build_request_out(conn, req)
 
 
+def _generate_approval_pdf(request_id: str, req: dict, admin: dict, conn) -> tuple:
+    """Generate approval PDF document. Returns (file_path, file_size)."""
+    now = datetime.now(timezone.utc)
+    
+    # Get school, campus, programme names
+    school_name = ""
+    campus_name = ""
+    programme_name = ""
+    specialization = ""
+    
+    if req.get("school_id"):
+        s = execute_query(conn, "SELECT full_name FROM schools WHERE id = %s", (req["school_id"],), fetch_one=True)
+        school_name = s["full_name"] if s else "N/A"
+    if req.get("campus_id"):
+        c = execute_query(conn, "SELECT name FROM campuses WHERE id = %s", (req["campus_id"],), fetch_one=True)
+        campus_name = c["name"] if c else "N/A"
+    if req.get("programme_id"):
+        p = execute_query(conn, "SELECT name FROM programmes WHERE id = %s", (req["programme_id"],), fetch_one=True)
+        programme_name = p["name"] if p else "N/A"
+    
+    specialization = req.get("stream") or "N/A"
+    
+    # Prepare PDF
+    doc_dir = os.path.join(UPLOAD_DIR, "approved_documents")
+    os.makedirs(doc_dir, exist_ok=True)
+    
+    doc_name = f"verification_{request_id[:8]}.pdf"
+    doc_path = os.path.join(doc_dir, doc_name)
+    
+    # Create PDF document
+    pdf_buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        pdf_buffer,
+        pagesize=letter,
+        rightMargin=0.5*inch,
+        leftMargin=0.5*inch,
+        topMargin=0.5*inch,
+        bottomMargin=0.5*inch,
+    )
+    
+    # Container for elements
+    elements = []
+    
+    # Styles
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        'CustomTitle',
+        parent=styles['Heading1'],
+        fontSize=14,
+        textColor=black,
+        spaceAfter=12,
+        alignment=TA_CENTER,
+        fontName='Helvetica-Bold',
+    )
+    
+    header_style = ParagraphStyle(
+        'HeaderText',
+        parent=styles['Normal'],
+        fontSize=9,
+        textColor=black,
+        alignment=TA_CENTER,
+        spaceAfter=4,
+    )
+    
+    reference_style = ParagraphStyle(
+        'RefText',
+        parent=styles['Normal'],
+        fontSize=9,
+        textColor=black,
+        alignment=TA_LEFT,
+    )
+    
+    date_style = ParagraphStyle(
+        'DateText',
+        parent=styles['Normal'],
+        fontSize=9,
+        textColor=black,
+        alignment=TA_RIGHT,
+    )
+    
+    footer_style = ParagraphStyle(
+        'FooterText',
+        parent=styles['Normal'],
+        fontSize=8,
+        textColor=black,
+        alignment=TA_CENTER,
+        spaceAfter=2,
+    )
+    
+    # Logo
+    logo_path = r"D:\NMIMS-PROJECT\nmims-edu-verification\frontend\public\nmims-logo1.jpeg"
+    if os.path.exists(logo_path):
+        try:
+            logo = Image(logo_path, width=1.2*inch, height=1.2*inch)
+            logo_table = Table([[logo]], colWidths=[7.5*inch])
+            logo_table.setStyle(TableStyle([
+                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ]))
+            elements.append(logo_table)
+            elements.append(Spacer(1, 0.15*inch))
+        except Exception as e:
+            print(f"Logo error: {e}")
+    
+    # Header with reference and date
+    ref_number = f"F-SBM-NM-M/EV-{request_id[:8].upper()}"
+    date_formatted = now.strftime('%d %B, %Y')
+    
+    header_data = [
+        [Paragraph(ref_number, reference_style), "", Paragraph(date_formatted, date_style)]
+    ]
+    header_table = Table(header_data, colWidths=[2.5*inch, 2.5*inch, 2.5*inch])
+    header_table.setStyle(TableStyle([
+        ('ALIGN', (0, 0), (0, 0), 'LEFT'),
+        ('ALIGN', (2, 0), (2, 0), 'RIGHT'),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+    ]))
+    elements.append(header_table)
+    elements.append(Spacer(1, 0.2*inch))
+    
+    # Title
+    elements.append(Paragraph("EDUCATIONAL VERIFICATION CONFIRMATION", title_style))
+    elements.append(Spacer(1, 0.15*inch))
+    
+    # Data table
+    candidate_name = f"{req['first_name']} {req['last_name']}"
+    degree = programme_name
+    student_number = req.get('student_number', 'N/A')
+    cgpa = req.get('cgpa', 'N/A')
+    year_passing = req.get('year_of_passing', 'N/A')
+    study_period = req.get('semester', 'N/A')
+    
+    table_data = [
+        ['Sr. No.', 'Details', 'Information / Remarks'],
+        ['1', 'Candidate\'s Name', candidate_name],
+        ['2', 'Degree / Qualification Obtained', degree],
+        ['3', 'Student Number', str(student_number)],
+        ['4', 'CGPA', str(cgpa)],
+        ['5', 'Passing Year', str(year_passing)],
+        ['6', 'Specialization', specialization],
+        ['7', 'Study Period', str(study_period)],
+    ]
+    
+    # Create table with styling
+    data_table = Table(table_data, colWidths=[1.0*inch, 2.5*inch, 3.5*inch])
+    data_table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), HexColor('#8B0000')),
+        ('TEXTCOLOR', (0, 0), (-1, 0), white),
+        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+        ('FONTSIZE', (0, 0), (-1, 0), 10),
+        ('FONTSIZE', (0, 1), (-1, -1), 9),
+        ('BOTTOMPADDING', (0, 0), (-1, 0), 10),
+        ('TOPPADDING', (0, 0), (-1, 0), 10),
+        ('GRID', (0, 0), (-1, -1), 1, black),
+        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [white, HexColor('#f5f5f5')]),
+    ]))
+    elements.append(data_table)
+    elements.append(Spacer(1, 0.3*inch))
+    
+    # Signature section
+    signature_data = [
+        ['', '', ''],
+        ['', '', Paragraph('_' * 30, header_style)],
+        ['', '', Paragraph('Controller of Examinations', header_style)],
+    ]
+    sig_table = Table(signature_data, colWidths=[2.0*inch, 2.5*inch, 2.5*inch])
+    sig_table.setStyle(TableStyle([
+        ('ALIGN', (2, 0), (2, -1), 'CENTER'),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+    ]))
+    elements.append(sig_table)
+    elements.append(Spacer(1, 0.4*inch))
+    
+    # Footer
+    footer_lines = [
+        "SVKM's",
+        "Narsee Monjee Institute of Management Studies",
+        "Deemed-to-be University",
+        "Mumbai – 400 056, India",
+        "Tel: (91-22) 42355555 / 26144577 | Fax: (91-22) 26114512 | Email: enquiry@nmims.edu | Web: www.nmims.edu",
+    ]
+    
+    for line in footer_lines:
+        elements.append(Paragraph(line, footer_style))
+    
+    # Build PDF
+    doc.build(elements)
+    pdf_buffer.seek(0)
+    
+    # Write to file
+    file_content = pdf_buffer.getvalue()
+    with open(doc_path, 'wb') as f:
+        f.write(file_content)
+    
+    return doc_path, len(file_content)
+
+
 @router.patch("/verification-requests/{request_id}/approve")
 def approve_verification(request_id: str, admin=Depends(get_current_admin), conn=Depends(get_db)):
-    """Approve a verification request and generate confirmation document."""
+    """Approve a verification request and generate confirmation PDF document."""
     now = datetime.now(timezone.utc)
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
     if not req:
         raise HTTPException(status_code=404, detail="Request not found")
 
-    # Get names
-    school_name = ""
-    campus_name = ""
-    programme_name = ""
-    if req.get("school_id"):
-        s = execute_query(conn, "SELECT full_name FROM schools WHERE id = %s", (req["school_id"],), fetch_one=True)
-        school_name = s["full_name"] if s else ""
-    if req.get("campus_id"):
-        c = execute_query(conn, "SELECT name FROM campuses WHERE id = %s", (req["campus_id"],), fetch_one=True)
-        campus_name = c["name"] if c else ""
-    if req.get("programme_id"):
-        p = execute_query(conn, "SELECT name FROM programmes WHERE id = %s", (req["programme_id"],), fetch_one=True)
-        programme_name = p["name"] if p else ""
-
-    # Generate confirmation HTML document
-    doc_html = f"""<!DOCTYPE html>
-<html><head><title>Verification Confirmation</title>
-<style>body{{font-family:Arial,sans-serif;margin:40px;}}
-.header{{text-align:center;border-bottom:2px solid #8B0000;padding-bottom:10px;}}
-.content{{margin:20px 0;}}
-table{{width:100%;border-collapse:collapse;margin:20px 0;}}
-th,td{{border:1px solid #ddd;padding:8px;text-align:left;}}
-th{{background-color:#8B0000;color:white;}}
-.status{{background-color:#e8f5e9;padding:10px;border-left:4px solid #4caf50;margin:20px 0;}}
-.footer{{margin-top:40px;border-top:1px solid #ccc;padding-top:10px;font-size:12px;}}
-</style></head><body>
-<div class="header">
-<h2>SVKM's NMIMS</h2>
-<h3>Education Verification Confirmation</h3>
-<p>Date: {now.strftime('%d-%m-%Y')}</p>
-<p>Reference: {request_id[:8].upper()}</p>
-</div>
-<div class="content">
-<p>This is to confirm the educational credentials of the following individual:</p>
-<table>
-<tr><th>Field</th><th>Details</th></tr>
-<tr><td>Student Name</td><td>{req['first_name']} {req['last_name']}</td></tr>
-<tr><td>SAP/Registration No.</td><td>{req['student_number']}</td></tr>
-<tr><td>School</td><td>{school_name}</td></tr>
-<tr><td>Campus</td><td>{campus_name}</td></tr>
-<tr><td>Programme</td><td>{programme_name}</td></tr>
-<tr><td>Year of Passing</td><td>{req.get('year_of_passing', 'N/A')}</td></tr>
-<tr><td>CGPA</td><td>{req.get('cgpa', 'N/A')}</td></tr>
-</table>
-<div class="status"><strong>Status: VERIFIED</strong><br>
-The above educational credentials have been verified and confirmed as authentic by NMIMS University.</div>
-</div>
-<div class="footer">
-<p>This is a system-generated document from the NMIMS Online Education Verification Portal.</p>
-<p>SVKM's Narsee Monjee Institute of Management Studies (NMIMS) Deemed-to-be University</p>
-</div>
-</body></html>"""
-
-    # Save document as file
-    doc_dir = os.path.join(UPLOAD_DIR, "approved_documents")
-    os.makedirs(doc_dir, exist_ok=True)
-    doc_name = f"verification_{request_id[:8]}.html"
-    doc_path = os.path.join(doc_dir, doc_name)
-    with open(doc_path, "w", encoding="utf-8") as f:
-        f.write(doc_html)
+    # Generate approval PDF document
+    try:
+        doc_path, file_size = _generate_approval_pdf(request_id, req, admin, conn)
+        doc_name = f"verification_{request_id[:8]}.pdf"
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"PDF generation failed: {str(e)}")
 
     # Insert attachment
     execute_query(
         conn,
         """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)
-           VALUES (%s, 'approved_document', %s, %s, 'text/html', %s, %s, 'admin', %s)""",
-        (request_id, doc_name, doc_name, len(doc_html), f"approved_documents/{doc_name}", str(admin["id"])),
+           VALUES (%s, 'approved_document', %s, %s, 'application/pdf', %s, %s, 'admin', %s)""",
+        (request_id, doc_name, doc_name, file_size, f"approved_documents/{doc_name}", str(admin["id"])),
     )
 
     # Update status
@@ -235,6 +389,215 @@ The above educational credentials have been verified and confirmed as authentic 
     return _build_request_out(conn, req)
 
 
+def _generate_rejection_pdf(request_id: str, req: dict, rejection_reason: str, now: datetime) -> tuple:
+    """Generate rejection PDF document. Returns (file_path, file_size)."""
+    
+    # Prepare PDF
+    doc_dir = os.path.join(UPLOAD_DIR, "rejection_documents")
+    os.makedirs(doc_dir, exist_ok=True)
+    
+    doc_name = f"rejection_{request_id[:8]}.pdf"
+    doc_path = os.path.join(doc_dir, doc_name)
+    
+    # Create PDF document
+    pdf_buffer = io.BytesIO()
+    doc = SimpleDocTemplate(
+        pdf_buffer,
+        pagesize=letter,
+        rightMargin=0.5*inch,
+        leftMargin=0.5*inch,
+        topMargin=0.5*inch,
+        bottomMargin=0.5*inch,
+    )
+    
+    # Container for elements
+    elements = []
+    
+    # Styles
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        'CustomTitle',
+        parent=styles['Heading1'],
+        fontSize=14,
+        textColor=black,
+        spaceAfter=12,
+        alignment=TA_CENTER,
+        fontName='Helvetica-Bold',
+    )
+    
+    header_style = ParagraphStyle(
+        'HeaderText',
+        parent=styles['Normal'],
+        fontSize=9,
+        textColor=black,
+        alignment=TA_CENTER,
+        spaceAfter=4,
+    )
+    
+    reference_style = ParagraphStyle(
+        'RefText',
+        parent=styles['Normal'],
+        fontSize=9,
+        textColor=black,
+        alignment=TA_LEFT,
+    )
+    
+    date_style = ParagraphStyle(
+        'DateText',
+        parent=styles['Normal'],
+        fontSize=9,
+        textColor=black,
+        alignment=TA_RIGHT,
+    )
+    
+    body_style = ParagraphStyle(
+        'BodyText',
+        parent=styles['Normal'],
+        fontSize=10,
+        textColor=black,
+        alignment=TA_JUSTIFY,
+        spaceAfter=12,
+    )
+    
+    footer_style = ParagraphStyle(
+        'FooterText',
+        parent=styles['Normal'],
+        fontSize=8,
+        textColor=black,
+        alignment=TA_CENTER,
+        spaceAfter=2,
+    )
+    
+    # Logo
+    logo_path = r"D:\NMIMS-PROJECT\nmims-edu-verification\frontend\public\nmims-logo1.jpeg"
+    if os.path.exists(logo_path):
+        try:
+            logo = Image(logo_path, width=1.2*inch, height=1.2*inch)
+            logo_table = Table([[logo]], colWidths=[7.5*inch])
+            logo_table.setStyle(TableStyle([
+                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ]))
+            elements.append(logo_table)
+            elements.append(Spacer(1, 0.15*inch))
+        except Exception as e:
+            print(f"Logo error: {e}")
+    
+    # Header with reference and date
+    ref_number = f"F-SBM-NM-M/EV-{request_id[:8].upper()}"
+    date_formatted = now.strftime('%d %B, %Y')
+    
+    header_data = [
+        [Paragraph(ref_number, reference_style), "", Paragraph(date_formatted, date_style)]
+    ]
+    header_table = Table(header_data, colWidths=[2.5*inch, 2.5*inch, 2.5*inch])
+    header_table.setStyle(TableStyle([
+        ('ALIGN', (0, 0), (0, 0), 'LEFT'),
+        ('ALIGN', (2, 0), (2, 0), 'RIGHT'),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+    ]))
+    elements.append(header_table)
+    elements.append(Spacer(1, 0.2*inch))
+    
+    # Title
+    elements.append(Paragraph("VERIFICATION APPLICATION - REJECTED", title_style))
+    elements.append(Spacer(1, 0.2*inch))
+    
+    # Greeting
+    candidate_name = f"{req['first_name']} {req['last_name']}"
+    greeting = Paragraph(f"Dear {candidate_name},", body_style)
+    elements.append(greeting)
+    elements.append(Spacer(1, 0.1*inch))
+    
+    # Body text
+    body_text = Paragraph(
+        "Your education verification application has been reviewed and unfortunately has been <b>REJECTED</b>. "
+        "The reason for rejection is detailed below:",
+        body_style
+    )
+    elements.append(body_text)
+    elements.append(Spacer(1, 0.15*inch))
+    
+    # Rejection reason - highlighted box
+    reason_style = ParagraphStyle(
+        'ReasonText',
+        parent=styles['Normal'],
+        fontSize=10,
+        textColor=HexColor('#8B0000'),
+        alignment=TA_JUSTIFY,
+        fontName='Helvetica-Bold',
+        spaceAfter=10,
+    )
+    
+    reason_data = [
+        [Paragraph(f"<b>Reason for Rejection:</b><br/>{rejection_reason}", reason_style)]
+    ]
+    reason_table = Table(reason_data, colWidths=[7.0*inch])
+    reason_table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, -1), HexColor('#ffebee')),
+        ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ('LEFTPADDING', (0, 0), (-1, -1), 10),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 10),
+        ('TOPPADDING', (0, 0), (-1, -1), 10),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 10),
+        ('BORDER', (0, 0), (-1, -1), 2, HexColor('#f44336')),
+    ]))
+    elements.append(reason_table)
+    elements.append(Spacer(1, 0.2*inch))
+    
+    # Resubmission info
+    resubmit_text = Paragraph(
+        "You may resubmit your application with the correct and complete documents. "
+        "Please ensure all required documents are attached before resubmitting.",
+        body_style
+    )
+    elements.append(resubmit_text)
+    elements.append(Spacer(1, 0.1*inch))
+    
+    # Closing
+    closing = Paragraph("For any clarifications, please contact the Admissions Office.", body_style)
+    elements.append(closing)
+    elements.append(Spacer(1, 0.3*inch))
+    
+    # Signature section
+    signature_data = [
+        ['', '', ''],
+        ['', '', Paragraph('_' * 30, header_style)],
+        ['', '', Paragraph('Controller of Examinations', header_style)],
+    ]
+    sig_table = Table(signature_data, colWidths=[2.0*inch, 2.5*inch, 2.5*inch])
+    sig_table.setStyle(TableStyle([
+        ('ALIGN', (2, 0), (2, -1), 'CENTER'),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+    ]))
+    elements.append(sig_table)
+    elements.append(Spacer(1, 0.3*inch))
+    
+    # Footer
+    footer_lines = [
+        "SVKM's",
+        "Narsee Monjee Institute of Management Studies",
+        "Deemed-to-be University",
+        "Mumbai – 400 056, India",
+        "Tel: (91-22) 42355555 / 26144577 | Fax: (91-22) 26114512 | Email: enquiry@nmims.edu | Web: www.nmims.edu",
+    ]
+    
+    for line in footer_lines:
+        elements.append(Paragraph(line, footer_style))
+    
+    # Build PDF
+    doc.build(elements)
+    pdf_buffer.seek(0)
+    
+    # Write to file
+    file_content = pdf_buffer.getvalue()
+    with open(doc_path, 'wb') as f:
+        f.write(file_content)
+    
+    return doc_path, len(file_content)
+
+
 @router.patch("/verification-requests/{request_id}/reject")
 def reject_verification(
     request_id: str,
@@ -242,50 +605,28 @@ def reject_verification(
     admin=Depends(get_current_admin),
     conn=Depends(get_db),
 ):
-    """Reject a verification request with reason."""
+    """Reject a verification request with reason and generate rejection PDF."""
     now = datetime.now(timezone.utc)
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
     if not req:
         raise HTTPException(status_code=404, detail="Request not found")
 
-    # Generate rejection document
-    doc_html = f"""<!DOCTYPE html>
-<html><head><title>Verification Rejection</title>
-<style>body{{font-family:Arial,sans-serif;margin:40px;}}
-.header{{text-align:center;border-bottom:2px solid #8B0000;padding-bottom:10px;}}
-.status{{background-color:#ffebee;padding:10px;border-left:4px solid #f44336;margin:20px 0;}}
-.footer{{margin-top:40px;border-top:1px solid #ccc;padding-top:10px;font-size:12px;}}
-</style></head><body>
-<div class="header">
-<h2>SVKM's NMIMS</h2>
-<h3>Verification Application - Rejected</h3>
-<p>Date: {now.strftime('%d-%m-%Y')}</p>
-<p>Reference: {request_id[:8].upper()}</p>
-</div>
-<p>Dear {req['first_name']} {req['last_name']},</p>
-<p>Your education verification application has been reviewed and unfortunately has been rejected.</p>
-<div class="status"><strong>Status: REJECTED</strong><br>
-<strong>Reason:</strong> {data.rejection_reason}</div>
-<p>You may resubmit your application with the correct documents.</p>
-<div class="footer">
-<p>SVKM's NMIMS Deemed-to-be University</p>
-</div>
-</body></html>"""
+    # Generate rejection PDF document
+    try:
+        doc_path, file_size = _generate_rejection_pdf(request_id, req, data.rejection_reason, now)
+        doc_name = f"rejection_{request_id[:8]}.pdf"
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"PDF generation failed: {str(e)}")
 
-    doc_dir = os.path.join(UPLOAD_DIR, "rejection_documents")
-    os.makedirs(doc_dir, exist_ok=True)
-    doc_name = f"rejection_{request_id[:8]}.html"
-    doc_path = os.path.join(doc_dir, doc_name)
-    with open(doc_path, "w", encoding="utf-8") as f:
-        f.write(doc_html)
-
+    # Insert attachment
     execute_query(
         conn,
         """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)
-           VALUES (%s, 'rejection_document', %s, %s, 'text/html', %s, %s, 'admin', %s)""",
-        (request_id, doc_name, doc_name, len(doc_html), f"rejection_documents/{doc_name}", str(admin["id"])),
+           VALUES (%s, 'rejection_document', %s, %s, 'application/pdf', %s, %s, 'admin', %s)""",
+        (request_id, doc_name, doc_name, file_size, f"rejection_documents/{doc_name}", str(admin["id"])),
     )
 
+    # Update status
     execute_query(
         conn,
         """UPDATE verification_requests

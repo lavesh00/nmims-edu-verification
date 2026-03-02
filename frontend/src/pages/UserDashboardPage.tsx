@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "@/hooks/use-toast";
 import { useAuth } from "@/context/AuthContext";
 import { verificationApi } from "@/api/verificationRequests";
+import { Skeleton } from "@/components/ui/skeleton";
 import PortalHeader from "@/components/PortalHeader";
 import PortalFooter from "@/components/PortalFooter";
 
@@ -84,6 +85,19 @@ const UserDashboardPage = () => {
     });
   };
 
+  // Loading skeleton component
+  const TableSkeleton = ({ rows = 5 }: { rows?: number }) => (
+    <div className="space-y-2">
+      {[...Array(rows)].map((_, i) => (
+        <div key={i} className="flex gap-4 p-3">
+          {[...Array(12)].map((_, j) => (
+            <Skeleton key={j} className="h-6 flex-1 rounded-sm" />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+
   const handleDownloadInvoice = async (requestId: string) => {
     try {
       const blob = await verificationApi.downloadInvoice(requestId);
@@ -117,10 +131,10 @@ const UserDashboardPage = () => {
       <main className="flex-1 max-w-7xl mx-auto w-full px-6 py-8">
         {/* Header with title and button */}
         <div className="flex items-center justify-between mb-8">
-          <h1 className="text-2xl font-bold">Document Verification</h1>
+          <h1 className="page-title">Document Verification</h1>
           <button
             onClick={() => navigate("/verify-document")}
-            className="bg-blue-500 text-white px-6 py-2 rounded font-medium hover:bg-blue-600"
+            className="btn-md btn-primary"
           >
             Apply for Verification
           </button>
@@ -128,15 +142,15 @@ const UserDashboardPage = () => {
 
         {/* Loading state */}
         {loading && (
-          <div className="flex justify-center py-12">
-            <div className="text-gray-500">Loading verification requests...</div>
+          <div className="bg-white border border-border rounded-sm p-4">
+            <TableSkeleton rows={5} />
           </div>
         )}
 
         {/* Main Table */}
         {!loading && (
-          <div className="overflow-x-auto border rounded-lg">
-            <table className="w-full border-collapse">
+          <div className="overflow-x-auto border border-border rounded-sm">
+            <table className="portal-table">
               <thead>
                 <tr className="bg-blue-100">
                   <th className="border px-4 py-2 text-left text-sm font-semibold">Application Id</th>
@@ -201,7 +215,7 @@ const UserDashboardPage = () => {
                       <td className="border px-4 py-3 text-sm">
                         <button
                           onClick={() => handleDownloadInvoice(req.id)}
-                          className="bg-blue-500 text-white px-3 py-1 rounded text-xs hover:bg-blue-600"
+                          className="btn-sm btn-secondary"
                         >
                           Download
                         </button>

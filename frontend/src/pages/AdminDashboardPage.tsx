@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "@/hooks/use-toast";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import { Skeleton } from "@/components/ui/skeleton";
 import { adminApi } from "@/api/admin";
 import { useAuth } from "@/context/AuthContext";
 import PortalHeader from "@/components/PortalHeader";
@@ -113,11 +114,24 @@ const AdminDashboardPage = () => {
     return new Date(dateString).toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" });
   };
 
+  // Loading skeleton component
+  const TableSkeleton = ({ rows = 5 }: { rows?: number }) => (
+    <div className="space-y-2">
+      {[...Array(rows)].map((_, i) => (
+        <div key={i} className="flex gap-4 p-3">
+          {[...Array(8)].map((_, j) => (
+            <Skeleton key={j} className="h-6 flex-1 rounded-sm" />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+
   // Verification request actions
   const approvePayment = async (id: string) => {
     try {
       await adminApi.approvePayment(id);
-      toast({ title: "Payment Approved" });
+      toast({ title: "✓ Payment Approved", description: "Payment has been successfully approved." });
       fetchVerificationRequests();
     } catch (err: any) { toast({ title: "Error", description: err.message, variant: "destructive" }); }
   };
@@ -211,7 +225,7 @@ const AdminDashboardPage = () => {
               {tab === "verifications" ? "Verification Requests" : tab === "agencies" ? "Agency Management" : tab === "admins" ? "Admin Management" : "User Management"}
             </button>
           ))}
-          <button onClick={() => navigate("/admin/reports")} className="px-4 py-2 text-sm font-medium rounded bg-gray-200 text-gray-700 hover:bg-gray-300 ml-auto">
+          <button onClick={() => navigate("/admin/reports")} className="btn-md btn-secondary ml-auto">
             Reports
           </button>
         </div>
@@ -248,8 +262,8 @@ const AdminDashboardPage = () => {
                           <td className="border px-4 py-3 text-sm"><span className="bg-blue-100 text-blue-800 px-2 py-1 rounded text-xs">{req.requestType}</span></td>
                           <td className="border px-4 py-3 text-sm">{formatDate(req.createdAt)}</td>
                           <td className="border px-4 py-3 text-sm space-x-2">
-                            <button onClick={() => approvePayment(req.id)} className="bg-green-500 text-white px-3 py-1 rounded text-xs hover:bg-green-600">Approve</button>
-                            <button onClick={() => rejectPayment(req.id)} className="bg-red-500 text-white px-3 py-1 rounded text-xs hover:bg-red-600">Reject</button>
+                            <button onClick={() => approvePayment(req.id)} className="btn-sm btn-primary">Approve</button>
+                            <button onClick={() => rejectPayment(req.id)} className="btn-sm btn-destructive">Reject</button>
                           </td>
                         </tr>
                       ))}
@@ -259,12 +273,14 @@ const AdminDashboardPage = () => {
               </div>
             )}
 
-            <h1 className="text-2xl font-bold mb-8">All Verification Requests</h1>
+            <h1 className="page-title">All Verification Requests</h1>
             {loading ? (
-              <div className="text-center py-12 text-gray-500">Loading...</div>
+              <div className="bg-white border border-border rounded-sm p-4">
+                <TableSkeleton rows={6} />
+              </div>
             ) : (
-              <div className="overflow-x-auto border rounded-lg">
-                <table className="w-full border-collapse">
+              <div className="overflow-x-auto border border-border rounded-sm">
+                <table className="portal-table">
                   <thead>
                     <tr className="bg-blue-100">
                       <th className="border px-3 py-2 text-left text-xs font-semibold">SR.</th>
@@ -294,7 +310,7 @@ const AdminDashboardPage = () => {
                           <span className={`px-2 py-1 rounded text-xs font-medium ${getStatusBadge(req.status)}`}>{getStatusDisplay(req.status)}</span>
                         </td>
                         <td className="border px-3 py-2 text-sm">
-                          <button onClick={() => navigate(`/admin/verification/${req.id}`)} className="bg-blue-500 text-white px-3 py-1 rounded text-xs hover:bg-blue-600">View/Process</button>
+                          <button onClick={() => navigate(`/admin/verification/${req.id}`)} className="btn-sm btn-primary">View/Process</button>
                         </td>
                       </tr>
                     ))}
@@ -349,17 +365,17 @@ const AdminDashboardPage = () => {
                           <td className="border px-4 py-3 text-sm space-x-1">
                             {isPending && (
                               <>
-                                <button onClick={() => handleApproveAgency(a.id)} className="bg-green-500 text-white px-2 py-1 rounded text-xs hover:bg-green-600">Approve</button>
+                                <button onClick={() => handleApproveAgency(a.id)} className="btn-sm btn-primary">Approve</button>
                                 <AlertDialog>
                                   <AlertDialogTrigger asChild>
-                                    <button className="bg-red-500 text-white px-2 py-1 rounded text-xs hover:bg-red-600">Reject</button>
+                                    <button className="btn-sm btn-destructive">Reject</button>
                                   </AlertDialogTrigger>
                                   <AlertDialogContent>
                                     <AlertDialogHeader>
                                       <AlertDialogTitle>Reject Agency?</AlertDialogTitle>
                                       <AlertDialogDescription>Provide a reason for rejection.</AlertDialogDescription>
                                     </AlertDialogHeader>
-                                    <textarea value={rejectRemarks} onChange={(e) => setRejectRemarks(e.target.value)} placeholder="Rejection remarks..." className="w-full border rounded px-3 py-2 text-sm mb-3" rows={3} />
+                                    <textarea value={rejectRemarks} onChange={(e) => setRejectRemarks(e.target.value)} placeholder="Rejection remarks..." className="form-textarea mb-3" rows={3} />
                                     <div className="flex gap-3">
                                       <AlertDialogCancel onClick={() => setRejectRemarks("")}>Cancel</AlertDialogCancel>
                                       <AlertDialogAction onClick={() => handleRejectAgency(a.id)} className="bg-red-500 hover:bg-red-600 text-white">Reject</AlertDialogAction>
@@ -370,7 +386,7 @@ const AdminDashboardPage = () => {
                             )}
                             <AlertDialog>
                               <AlertDialogTrigger asChild>
-                                <button className="bg-gray-500 text-white px-2 py-1 rounded text-xs hover:bg-gray-600">Delete</button>
+                                <button className="btn-sm btn-destructive">Delete</button>
                               </AlertDialogTrigger>
                               <AlertDialogContent>
                                 <AlertDialogHeader>
@@ -403,7 +419,7 @@ const AdminDashboardPage = () => {
             <div className="flex items-center justify-between mb-8">
               <h1 className="text-2xl font-bold">Admin Management</h1>
               {isSuperAdmin && (
-                <button onClick={() => setShowCreateAdmin(!showCreateAdmin)} className="bg-blue-500 text-white px-4 py-2 rounded text-sm hover:bg-blue-600">
+                <button onClick={() => setShowCreateAdmin(!showCreateAdmin)} className="btn-md btn-primary">
                   {showCreateAdmin ? "Cancel" : "Create New Admin"}
                 </button>
               )}
@@ -411,34 +427,33 @@ const AdminDashboardPage = () => {
 
             {/* Create Admin Form */}
             {showCreateAdmin && (
-              <div className="border rounded-lg p-6 mb-6 bg-gray-50">
-                <h3 className="font-semibold mb-4">Create New Admin</h3>
+              <div className="form-section mb-6">
+                <h3 className="subsection-title mb-4">Create New Admin</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm mb-1">Username *</label>
-                    <input type="text" value={newAdmin.username} onChange={(e) => setNewAdmin({ ...newAdmin, username: e.target.value })} className="w-full border rounded px-3 py-2 text-sm" />
+                    <label className="form-label">Username *</label>
+                    <input type="text" value={newAdmin.username} onChange={(e) => setNewAdmin({ ...newAdmin, username: e.target.value })} className="form-input" />
                   </div>
                   <div>
-                    <label className="block text-sm mb-1">Password *</label>
-                    <input type="password" value={newAdmin.password} onChange={(e) => setNewAdmin({ ...newAdmin, password: e.target.value })} className="w-full border rounded px-3 py-2 text-sm" />
+                    <label className="form-label">Password *</label>
+                    <input type="password" value={newAdmin.password} onChange={(e) => setNewAdmin({ ...newAdmin, password: e.target.value })} className="form-input" />
                   </div>
                   <div>
-                    <label className="block text-sm mb-1">Full Name *</label>
-                    <input type="text" value={newAdmin.full_name} onChange={(e) => setNewAdmin({ ...newAdmin, full_name: e.target.value })} className="w-full border rounded px-3 py-2 text-sm" />
+                    <label className="form-label">Full Name *</label>
+                    <input type="text" value={newAdmin.full_name} onChange={(e) => setNewAdmin({ ...newAdmin, full_name: e.target.value })} className="form-input" />
                   </div>
                   <div>
-                    <label className="block text-sm mb-1">Email</label>
-                    <input type="email" value={newAdmin.email} onChange={(e) => setNewAdmin({ ...newAdmin, email: e.target.value })} className="w-full border rounded px-3 py-2 text-sm" />
+                    <label className="form-label">Email</label>
+                    <input type="email" value={newAdmin.email} onChange={(e) => setNewAdmin({ ...newAdmin, email: e.target.value })} className="form-input" />
                   </div>
                   <div>
-                    <label className="block text-sm mb-1">Role</label>
-                    <select value={newAdmin.role} onChange={(e) => setNewAdmin({ ...newAdmin, role: e.target.value })} className="w-full border rounded px-3 py-2 text-sm">
+                    <label className="form-label">Role</label>
+                    <select value={newAdmin.role} onChange={(e) => setNewAdmin({ ...newAdmin, role: e.target.value })} className="form-select">
                       <option value="admin">Admin</option>
                       <option value="super_admin">Super Admin</option>
                     </select>
                   </div>
                 </div>
-                <button onClick={handleCreateAdmin} className="mt-4 bg-green-500 text-white px-6 py-2 rounded text-sm hover:bg-green-600">Create Admin</button>
               </div>
             )}
 
@@ -476,7 +491,7 @@ const AdminDashboardPage = () => {
                             {a.id !== user?.id && (
                               <AlertDialog>
                                 <AlertDialogTrigger asChild>
-                                  <button className="bg-red-500 text-white px-2 py-1 rounded text-xs hover:bg-red-600">Delete</button>
+                                  <button className="btn-sm btn-destructive">Delete</button>
                                 </AlertDialogTrigger>
                                 <AlertDialogContent>
                                   <AlertDialogHeader>
@@ -536,7 +551,7 @@ const AdminDashboardPage = () => {
                         <td className="border px-4 py-3 text-sm">
                           <AlertDialog>
                             <AlertDialogTrigger asChild>
-                              <button className="bg-red-500 text-white px-2 py-1 rounded text-xs hover:bg-red-600">Delete</button>
+                              <button className="btn-sm btn-destructive">Delete</button>
                             </AlertDialogTrigger>
                             <AlertDialogContent>
                               <AlertDialogHeader>

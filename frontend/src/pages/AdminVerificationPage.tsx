@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "@/hooks/use-toast";
+import BackButton from "@/components/BackButton";
 import { adminApi } from "@/api/admin";
 import { verificationApi } from "@/api/verificationRequests";
 import { useAuth } from "@/context/AuthContext";
@@ -161,8 +162,17 @@ const AdminVerificationPage = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <p className="text-muted-foreground">Loading request...</p>
+      <div className="min-h-screen flex flex-col bg-background">
+        <PortalHeader showLogout userType="Examination Department" onLogout={handleLogout} />
+        <main className="flex-1 flex items-center justify-center">
+          <div className="text-center">
+            <div className="animate-pulse mb-4">
+              <div className="h-8 w-48 bg-muted rounded-sm mx-auto mb-2"></div>
+              <div className="h-4 w-32 bg-muted rounded-sm mx-auto"></div>
+            </div>
+            <p className="text-muted-foreground">Loading request...</p>
+          </div>
+        </main>
       </div>
     );
   }
@@ -187,38 +197,41 @@ const AdminVerificationPage = () => {
       />
 
       <main className="flex-1 max-w-4xl mx-auto w-full px-6 py-8">
-        <h1 className="text-xl font-bold mb-8">Document Approval</h1>
+        <div className="flex items-center gap-4 mb-8">
+          <BackButton label="Back to Dashboard" />
+          <h1 className="text-xl font-bold">Document Approval</h1>
+        </div>
 
         {/* Document Request Details Table */}
-        <div className="border rounded-lg mb-8 overflow-hidden">
-          <table className="w-full border-collapse">
+        <div className="card-section mb-8 overflow-hidden">
+          <table className="portal-table">
             <tbody>
               <tr className="border-b">
-                <td className="border-r p-4 font-medium bg-gray-50 w-1/3">
+                <td className="border-r p-4 font-semibold text-foreground bg-muted w-1/3">
                   Document request details:
                 </td>
                 <td className="p-4">Education Verification Confirmation</td>
               </tr>
               <tr className="border-b">
-                <td className="border-r p-4 font-medium">Name:</td>
+                <td className="border-r p-4 font-semibold">Name:</td>
                 <td className="p-4">{request.firstName} {request.lastName}</td>
               </tr>
               <tr className="border-b">
-                <td className="border-r p-4 font-medium">Passing Year / Department:</td>
+                <td className="border-r p-4 font-semibold">Passing Year / Department:</td>
                 <td className="p-4">
                   {request.yearOfPassing} / {request.programmeName}
                 </td>
               </tr>
               <tr className="border-b">
-                <td className="border-r p-4 font-medium">Student ID:</td>
+                <td className="border-r p-4 font-semibold">Student ID:</td>
                 <td className="p-4">{request.studentNumber}</td>
               </tr>
               <tr className="border-b">
-                <td className="border-r p-4 font-medium">CGPA:</td>
+                <td className="border-r p-4 font-semibold">CGPA:</td>
                 <td className="p-4">{request.cgpa}</td>
               </tr>
               <tr>
-                <td className="border-r p-4 font-medium">Receiver Number / Email:</td>
+                <td className="border-r p-4 font-semibold">Receiver Number / Email:</td>
                 <td className="p-4">
                   <div>{request.contactNumber || "N/A"}</div>
                   <div>{request.receiverEmail || "N/A"}</div>
@@ -272,8 +285,8 @@ const AdminVerificationPage = () => {
         )}
 
         {/* Upload Document */}
-        <div className="border rounded-lg p-6 mb-8 bg-gray-50">
-          <h3 className="font-medium mb-3">Upload Additional Document:</h3>
+        <div className="form-section">
+          <h3 className="subsection-title">Upload Additional Document:</h3>
           <div className="flex gap-3 items-end">
             <div className="flex-1">
               <input
@@ -286,7 +299,7 @@ const AdminVerificationPage = () => {
             <button
               onClick={handleUploadDocument}
               disabled={!uploadFile}
-              className="bg-blue-500 text-white px-4 py-2 rounded text-sm hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="btn-md btn-primary"
             >
               Upload
             </button>
@@ -294,9 +307,10 @@ const AdminVerificationPage = () => {
         </div>
 
         {/* Approval Options */}
-        <div className="border rounded-lg p-6 mb-8 bg-gray-50">
+        <div className="form-section">
+          <h3 className="subsection-title">Select Action:</h3>
           <div className="space-y-3">
-            <div className="flex items-center">
+            <div className="flex items-center p-3 border border-border rounded-sm hover:bg-accent/30 transition-colors cursor-pointer">
               <input
                 type="radio"
                 id="approved"
@@ -304,13 +318,13 @@ const AdminVerificationPage = () => {
                 value="approved"
                 checked={action === "approved"}
                 onChange={() => setAction("approved")}
-                className="mr-3"
+                className="mr-3 cursor-pointer"
               />
-              <label htmlFor="approved" className="cursor-pointer font-medium">
+              <label htmlFor="approved" className="cursor-pointer font-medium flex-1">
                 Approved - Generate Confirmation Document
               </label>
             </div>
-            <div className="flex items-center">
+            <div className="flex items-center p-3 border border-border rounded-sm hover:bg-accent/30 transition-colors cursor-pointer">
               <input
                 type="radio"
                 id="not_approved"
@@ -318,13 +332,13 @@ const AdminVerificationPage = () => {
                 value="not_approved"
                 checked={action === "not-approved"}
                 onChange={() => setAction("not-approved")}
-                className="mr-3"
+                className="mr-3 cursor-pointer"
               />
-              <label htmlFor="not_approved" className="cursor-pointer font-medium">
+              <label htmlFor="not_approved" className="cursor-pointer font-medium flex-1">
                 Not Approved - Generate Rejection Document
               </label>
             </div>
-            <div className="flex items-center">
+            <div className="flex items-center p-3 border border-border rounded-sm hover:bg-accent/30 transition-colors cursor-pointer">
               <input
                 type="radio"
                 id="forward"
@@ -332,9 +346,9 @@ const AdminVerificationPage = () => {
                 value="forward"
                 checked={action === "forward"}
                 onChange={() => setAction("forward")}
-                className="mr-3"
+                className="mr-3 cursor-pointer"
               />
-              <label htmlFor="forward" className="cursor-pointer font-medium">
+              <label htmlFor="forward" className="cursor-pointer font-medium flex-1">
                 Forward for review
               </label>
             </div>
@@ -343,16 +357,16 @@ const AdminVerificationPage = () => {
 
         {/* Rejection Reason Section */}
         {action === "not-approved" && (
-          <div className="border rounded-lg p-6 bg-red-50 mb-8">
-            <label className="block font-medium mb-3">Reason for Rejection:</label>
+          <div className="form-section bg-destructive/5 border-destructive/20">
+            <label className="form-label">Reason for Rejection:</label>
             <textarea
               value={rejectionReason}
               onChange={(e) => setRejectionReason(e.target.value)}
               placeholder="Enter reason for rejection (will appear on rejection document)..."
-              className="w-full border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+              className="form-textarea"
               rows={4}
             />
-            <p className="text-xs text-gray-600 mt-2">
+            <p className="text-xs text-muted-foreground mt-2">
               This reason will be included in the rejection document sent to the student.
             </p>
           </div>
@@ -360,16 +374,16 @@ const AdminVerificationPage = () => {
 
         {/* Forward Email Section */}
         {action === "forward" && (
-          <div className="border rounded-lg p-6 bg-blue-50 mb-8">
-            <label className="block font-medium mb-2">Email addresses (semicolon separated if multiple):</label>
+          <div className="form-section bg-primary/5 border-primary/20">
+            <label className="form-label">Email addresses (semicolon separated if multiple):</label>
             <textarea
               value={forwardEmails}
               onChange={(e) => setForwardEmails(e.target.value)}
               placeholder="reviewer1@nmims.edu; reviewer2@nmims.edu; reviewer3@nmims.edu"
-              className="w-full border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="form-textarea"
               rows={3}
             />
-            <p className="text-xs text-gray-600 mt-2">
+            <p className="text-xs text-muted-foreground mt-2">
               Enter multiple email addresses separated by semicolons (;)
             </p>
           </div>
@@ -380,7 +394,7 @@ const AdminVerificationPage = () => {
           <button
             onClick={handleSubmit}
             disabled={submitting}
-            className="bg-orange-500 text-white px-12 py-2 rounded font-medium hover:bg-orange-600 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="btn-lg btn-primary"
           >
             {submitting ? "Processing..." : "Submit"}
           </button>

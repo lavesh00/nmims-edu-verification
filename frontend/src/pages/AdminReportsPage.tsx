@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { FileDown } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
+import BackButton from "@/components/BackButton";
 import { adminApi } from "@/api/admin";
 import { useAuth } from "@/context/AuthContext";
 import PortalHeader from "@/components/PortalHeader";
@@ -128,6 +129,9 @@ const AdminReportsPage = () => {
       />
 
       <main className="flex-1 max-w-7xl mx-auto w-full px-6 py-8">
+        <div className="mb-6">
+          <BackButton label="Back to Dashboard" />
+        </div>
         <div className="flex justify-between items-center mb-6">
           <div>
             <h2 className="page-title mb-0">Verification Reports</h2>

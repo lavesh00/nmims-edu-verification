@@ -77,7 +77,7 @@ const AdminLoginPage = () => {
                   />
                 </div>
 
-                <button type="submit" className="w-full btn-primary" disabled={loading}>
+                <button type="submit" className="w-full btn-md btn-primary" disabled={loading}>
                   {loading ? "Logging in..." : "Login"}
                 </button>
               </form>
