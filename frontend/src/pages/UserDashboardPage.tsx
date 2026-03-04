@@ -104,7 +104,7 @@ const UserDashboardPage = () => {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `invoice-${requestId.substring(0, 8)}.html`;
+      link.download = `invoice-${requestId.substring(0, 8)}.pdf`;
       link.click();
       URL.revokeObjectURL(url);
       toast({

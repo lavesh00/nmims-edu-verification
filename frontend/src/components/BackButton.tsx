@@ -24,7 +24,11 @@ const BackButton = ({ label = "Back", className = "" }: BackButtonProps) => {
   const navigate = useNavigate();
 
   const handleBack = () => {
-    navigate(-1);
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate("/");
+    }
   };
 
   return (

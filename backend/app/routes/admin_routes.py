@@ -3,6 +3,7 @@ import os
 import io
 import csv
 import uuid
+import logging
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Body
 from fastapi.responses import StreamingResponse
@@ -14,9 +15,8 @@ from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import inch
 from reportlab.lib.colors import HexColor, black, white
-from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, Image, PageBreak
+from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, Image
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT, TA_JUSTIFY
-from PIL import Image as PILImage
 
 class _BcryptHelper:
     @staticmethod
@@ -171,9 +171,9 @@ def _generate_approval_pdf(request_id: str, req: dict, admin: dict, conn) -> tup
     doc_dir = os.path.join(UPLOAD_DIR, "approved_documents")
     os.makedirs(doc_dir, exist_ok=True)
     
-    doc_name = f"verification_{request_id[:8]}.pdf"
+    doc_name = f"verification_{request_id}.pdf"
     doc_path = os.path.join(doc_dir, doc_name)
-    
+
     # Create PDF document
     pdf_buffer = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -247,7 +247,7 @@ def _generate_approval_pdf(request_id: str, req: dict, admin: dict, conn) -> tup
             elements.append(logo_table)
             elements.append(Spacer(1, 0.15*inch))
         except Exception as e:
-            print(f"Logo error: {e}")
+            logging.warning(f"Logo error: {e}")
     
     # Header with reference and date
     ref_number = f"F-SBM-NM-M/EV-{request_id[:8].upper()}"
@@ -355,7 +355,7 @@ def approve_verification(request_id: str, admin=Depends(get_current_admin), conn
     try:
         # Generate approval PDF document
         doc_path, file_size = _generate_approval_pdf(request_id, req, admin, conn)
-        doc_name = f"verification_{request_id[:8]}.pdf"
+        doc_name = f"verification_{request_id}.pdf"
 
         # Insert attachment
         execute_query(
@@ -374,14 +374,13 @@ def approve_verification(request_id: str, admin=Depends(get_current_admin), conn
                WHERE id = %s""",
             (str(admin["id"]), now, now, request_id),
         )
-        conn.commit()
-
-        # Send email notification
+        # Send email notification before commit so rollback works if email fails
         send_approval_email(
             req.get("receiver_email") or "",
             f"{req['first_name']} {req['last_name']}",
             request_id,
         )
+        conn.commit()
     except Exception as e:
         conn.rollback()
         raise HTTPException(status_code=500, detail=f"Approval operation failed: {str(e)}")
@@ -397,9 +396,9 @@ def _generate_rejection_pdf(request_id: str, req: dict, rejection_reason: str, n
     doc_dir = os.path.join(UPLOAD_DIR, "rejection_documents")
     os.makedirs(doc_dir, exist_ok=True)
     
-    doc_name = f"rejection_{request_id[:8]}.pdf"
+    doc_name = f"rejection_{request_id}.pdf"
     doc_path = os.path.join(doc_dir, doc_name)
-    
+
     # Create PDF document
     pdf_buffer = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -485,7 +484,7 @@ def _generate_rejection_pdf(request_id: str, req: dict, rejection_reason: str, n
             elements.append(logo_table)
             elements.append(Spacer(1, 0.15*inch))
         except Exception as e:
-            print(f"Logo error: {e}")
+            logging.warning(f"Logo error: {e}")
     
     # Header with reference and date
     ref_number = f"F-SBM-NM-M/EV-{request_id[:8].upper()}"
@@ -618,7 +617,7 @@ def reject_verification(
     try:
         # Generate rejection PDF document
         doc_path, file_size = _generate_rejection_pdf(request_id, req, data.rejection_reason, now)
-        doc_name = f"rejection_{request_id[:8]}.pdf"
+        doc_name = f"rejection_{request_id}.pdf"
 
         # Insert attachment
         execute_query(
@@ -637,15 +636,14 @@ def reject_verification(
                WHERE id = %s""",
             (data.rejection_reason, str(admin["id"]), now, now, request_id),
         )
-        conn.commit()
-
-        # Send rejection email
+        # Send rejection email before commit so rollback works if email fails
         send_rejection_email(
             req.get("receiver_email") or "",
             f"{req['first_name']} {req['last_name']}",
             data.rejection_reason,
-            resubmit_link=f"http://localhost:8080/verify-document",
+            resubmit_link=f"{os.getenv('FRONTEND_URL', 'http://localhost:8080')}/verify-document",
         )
+        conn.commit()
     except Exception as e:
         conn.rollback()
         raise HTTPException(status_code=500, detail=f"Rejection operation failed: {str(e)}")
