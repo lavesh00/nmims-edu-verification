@@ -352,38 +352,39 @@ def approve_verification(request_id: str, admin=Depends(get_current_admin), conn
     if not req:
         raise HTTPException(status_code=404, detail="Request not found")
 
-    # Generate approval PDF document
     try:
+        # Generate approval PDF document
         doc_path, file_size = _generate_approval_pdf(request_id, req, admin, conn)
         doc_name = f"verification_{request_id[:8]}.pdf"
+
+        # Insert attachment
+        execute_query(
+            conn,
+            """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)
+               VALUES (%s, 'approved_document', %s, %s, 'application/pdf', %s, %s, 'admin', %s)""",
+            (request_id, doc_name, doc_name, file_size, f"approved_documents/{doc_name}", str(admin["id"])),
+        )
+
+        # Update status
+        execute_query(
+            conn,
+            """UPDATE verification_requests
+               SET status = 'COMPLETED', application_status = 'Completed',
+                   verified_by = %s, verification_date = %s, updated_at = %s
+               WHERE id = %s""",
+            (str(admin["id"]), now, now, request_id),
+        )
+        conn.commit()
+
+        # Send email notification
+        send_approval_email(
+            req.get("receiver_email") or "",
+            f"{req['first_name']} {req['last_name']}",
+            request_id,
+        )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"PDF generation failed: {str(e)}")
-
-    # Insert attachment
-    execute_query(
-        conn,
-        """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)
-           VALUES (%s, 'approved_document', %s, %s, 'application/pdf', %s, %s, 'admin', %s)""",
-        (request_id, doc_name, doc_name, file_size, f"approved_documents/{doc_name}", str(admin["id"])),
-    )
-
-    # Update status
-    execute_query(
-        conn,
-        """UPDATE verification_requests
-           SET status = 'COMPLETED', application_status = 'Completed',
-               verified_by = %s, verification_date = %s, updated_at = %s
-           WHERE id = %s""",
-        (str(admin["id"]), now, now, request_id),
-    )
-    conn.commit()
-
-    # Send email notification
-    send_approval_email(
-        req.get("receiver_email") or "",
-        f"{req['first_name']} {req['last_name']}",
-        request_id,
-    )
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Approval operation failed: {str(e)}")
 
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
     return _build_request_out(conn, req)
@@ -469,7 +470,10 @@ def _generate_rejection_pdf(request_id: str, req: dict, rejection_reason: str, n
     )
     
     # Logo
-    logo_path = r"D:\NMIMS-PROJECT\nmims-edu-verification\frontend\public\nmims-logo1.jpeg"
+    logo_path = os.path.join(
+        os.path.dirname(__file__),
+        "../../frontend/public/nmims-logo1.jpeg"
+    )
     if os.path.exists(logo_path):
         try:
             logo = Image(logo_path, width=1.2*inch, height=1.2*inch)
@@ -611,39 +615,40 @@ def reject_verification(
     if not req:
         raise HTTPException(status_code=404, detail="Request not found")
 
-    # Generate rejection PDF document
     try:
+        # Generate rejection PDF document
         doc_path, file_size = _generate_rejection_pdf(request_id, req, data.rejection_reason, now)
         doc_name = f"rejection_{request_id[:8]}.pdf"
+
+        # Insert attachment
+        execute_query(
+            conn,
+            """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)
+               VALUES (%s, 'rejection_document', %s, %s, 'application/pdf', %s, %s, 'admin', %s)""",
+            (request_id, doc_name, doc_name, file_size, f"rejection_documents/{doc_name}", str(admin["id"])),
+        )
+
+        # Update status
+        execute_query(
+            conn,
+            """UPDATE verification_requests
+               SET status = 'REJECTED', application_status = 'Rejected',
+                   rejection_reason = %s, verified_by = %s, verification_date = %s, updated_at = %s
+               WHERE id = %s""",
+            (data.rejection_reason, str(admin["id"]), now, now, request_id),
+        )
+        conn.commit()
+
+        # Send rejection email
+        send_rejection_email(
+            req.get("receiver_email") or "",
+            f"{req['first_name']} {req['last_name']}",
+            data.rejection_reason,
+            resubmit_link=f"http://localhost:8080/verify-document",
+        )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"PDF generation failed: {str(e)}")
-
-    # Insert attachment
-    execute_query(
-        conn,
-        """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)
-           VALUES (%s, 'rejection_document', %s, %s, 'application/pdf', %s, %s, 'admin', %s)""",
-        (request_id, doc_name, doc_name, file_size, f"rejection_documents/{doc_name}", str(admin["id"])),
-    )
-
-    # Update status
-    execute_query(
-        conn,
-        """UPDATE verification_requests
-           SET status = 'REJECTED', application_status = 'Rejected',
-               rejection_reason = %s, verified_by = %s, verification_date = %s, updated_at = %s
-           WHERE id = %s""",
-        (data.rejection_reason, str(admin["id"]), now, now, request_id),
-    )
-    conn.commit()
-
-    # Send rejection email
-    send_rejection_email(
-        req.get("receiver_email") or "",
-        f"{req['first_name']} {req['last_name']}",
-        data.rejection_reason,
-        resubmit_link=f"http://localhost:8080/verify-document",
-    )
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Rejection operation failed: {str(e)}")
 
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
     return _build_request_out(conn, req)
