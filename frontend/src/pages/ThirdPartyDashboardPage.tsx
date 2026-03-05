@@ -6,6 +6,10 @@ import { useAuth } from "@/context/AuthContext";
 import { verificationApi } from "@/api/verificationRequests";
 import PortalHeader from "@/components/PortalHeader";
 import PortalFooter from "@/components/PortalFooter";
+import StatusBadge from "@/components/StatusBadge";
+import { TableSkeleton } from "@/components/LoadingSkeleton";
+import EmptyState from "@/components/EmptyState";
+import { formatDate as sharedFormatDate } from "@/lib/statusUtils";
 
 const ThirdPartyDashboardPage = () => {
   const navigate = useNavigate();
@@ -42,41 +46,7 @@ const ThirdPartyDashboardPage = () => {
     navigate("/");
   };
 
-  const getStatusClass = (status: string) => {
-    switch (status) {
-      case "Completed":
-      case "COMPLETED":
-        return "status-completed";
-      case "In Process":
-      case "IN_PROCESS":
-      case "PAYMENT_APPROVED":
-        return "status-inprocess";
-      default:
-        return "status-pending";
-    }
-  };
-
-  const getStatusDisplay = (status: string) => {
-    switch (status) {
-      case "COMPLETED": return "Completed";
-      case "IN_PROCESS": return "In Process";
-      case "PAYMENT_APPROVED": return "In Process";
-      case "PENDING_PAYMENT_APPROVAL": return "Pending";
-      case "PAYMENT_REJECTED": return "Rejected";
-      case "REJECTED": return "Rejected";
-      default: return status || "Pending";
-    }
-  };
-
-  const formatDate = (dateString: string) => {
-    if (!dateString) return "-";
-    const date = new Date(dateString);
-    return date.toLocaleDateString("en-IN", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    });
-  };
+  const formatDate = sharedFormatDate;
 
   const handleDownloadInvoice = async (appId: string) => {
     try {
@@ -84,7 +54,7 @@ const ThirdPartyDashboardPage = () => {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `invoice-${appId.substring(0, 8)}.html`;
+      link.download = `invoice-${appId.substring(0, 8)}.pdf`;
       link.click();
       URL.revokeObjectURL(url);
       toast({
@@ -127,9 +97,14 @@ const ThirdPartyDashboardPage = () => {
         </div>
 
         {loading ? (
-          <div className="form-section p-8 text-center text-muted-foreground">
-            Loading applications...
-          </div>
+          <TableSkeleton rows={5} cols={11} />
+        ) : applications.length === 0 ? (
+          <EmptyState
+            title="No applications found"
+            description="Click 'Apply for Verification' to submit your first request."
+            actionLabel="Apply for Verification"
+            onAction={() => navigate("/third-party/apply")}
+          />
         ) : (
           <div className="form-section p-0 overflow-hidden">
             <div className="overflow-x-auto">
@@ -161,9 +136,7 @@ const ThirdPartyDashboardPage = () => {
                       <td>{app.semester || "-"}</td>
                       <td>{app.requestType || "-"}</td>
                       <td>
-                        <span className={getStatusClass(app.status)}>
-                          {getStatusDisplay(app.status)}
-                        </span>
+                        <StatusBadge status={app.status} />
                       </td>
                       <td>{formatDate(app.createdAt)}</td>
                       <td>
@@ -177,13 +150,6 @@ const ThirdPartyDashboardPage = () => {
                       </td>
                     </tr>
                   ))}
-                  {applications.length === 0 && (
-                    <tr>
-                      <td colSpan={11} className="text-center py-8 text-muted-foreground">
-                        No applications found. Click "Apply for Verification" to submit your first request.
-                      </td>
-                    </tr>
-                  )}
                 </tbody>
               </table>
             </div>

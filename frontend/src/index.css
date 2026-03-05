@@ -19,7 +19,7 @@
     --popover: 0 0% 100%;
     --popover-foreground: 0 0% 0%;
 
-    /* NMIMS Red */
+    /* NMIMS Red — primary brand color */
     --primary: 354 100% 41%; /* #CF0015 */
     --primary-foreground: 0 0% 100%;
 
@@ -40,7 +40,7 @@
     --success: 145 60% 40%;
     --success-foreground: 0 0% 100%;
 
-    --warning: 40 90% 50%;
+    --warning: 45 100% 51%; /* #ffc107 gold */
     --warning-foreground: 0 0% 100%;
 
     /* Borders & Inputs */
@@ -50,11 +50,13 @@
 
     --radius: 0.25rem;
 
-    /* Header & Tables */
-    --header-bg: 0 0% 100%;
-    --header-foreground: 0 0% 0%;
+    /* Header — dark like nmims.edu */
+    --header-bg: 0 2% 13%; /* #231f20 */
+    --header-foreground: 0 0% 100%;
 
-    --table-header: 0 0% 96%;
+    /* Tables */
+    --table-header: 354 100% 41%; /* NMIMS red header */
+    --table-header-fg: 0 0% 100%;
     --table-border: 0 0% 85%;
     --table-row-alt: 0 0% 98%;
   }
@@ -84,233 +86,155 @@
    COMPONENT STYLES
    ============================ */
 @layer components {
-  /* Header (FIXED – no Tailwind apply on CSS variables) */
+  /* Header */
   .portal-header {
     background-color: hsl(var(--header-bg));
     color: hsl(var(--header-foreground));
-    @apply py-4 px-6 border-b border-border shadow-sm;
   }
 
-  /* ====== BUTTON SYSTEM ====== */
-  .btn-base {
-    @apply inline-flex items-center justify-center rounded-sm font-medium 
-           transition-all duration-200 ease-in-out cursor-pointer
-           disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none 
-           focus:ring-2 focus:ring-offset-2 focus:ring-ring;
-  }
-
-  .btn-primary {
-    @apply btn-base bg-primary text-primary-foreground px-4 py-2.5 text-sm
-           hover:bg-primary/90 active:scale-95 shadow-sm hover:shadow-md;
-  }
-
-  .btn-secondary {
-    @apply btn-base bg-secondary text-secondary-foreground border border-border px-4 py-2.5 text-sm
-           hover:bg-muted active:scale-95 shadow-sm;
-  }
-
-  .btn-destructive {
-    @apply btn-base bg-destructive text-destructive-foreground px-4 py-2.5 text-sm
-           hover:bg-destructive/90 active:scale-95 shadow-sm hover:shadow-md;
-  }
-
-  /* Button sizes */
-  .btn-sm {
-    @apply px-3 py-1.5 text-xs;
-  }
-
-  .btn-md {
-    @apply px-4 py-2.5 text-sm;
-  }
-
-  .btn-lg {
-    @apply px-6 py-3 text-base;
-  }
-
-  /* ====== FORM SYSTEM ====== */
-  .form-section {
-    @apply bg-card border border-border rounded-sm p-6 mb-6 shadow-sm;
-  }
-
-  .form-label {
-    @apply block text-sm font-semibold text-foreground mb-2 tracking-tight;
-  }
-
-  .form-input {
-    @apply w-full border border-input px-3 py-2.5 text-sm bg-card rounded-sm
-           transition-all duration-150
-           hover:border-muted-foreground
-           focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent
-           disabled:bg-muted disabled:cursor-not-allowed disabled:opacity-50;
-  }
-
-  .form-input::placeholder {
-    @apply text-muted-foreground;
-  }
-
-  .form-select {
-    @apply form-input appearance-none cursor-pointer;
-  }
-
-  .form-textarea {
-    @apply form-input resize-y min-h-[100px];
-  }
-
-  /* ====== TABLE SYSTEM ====== */
+  /* Tables */
   .portal-table {
-    @apply w-full border-collapse border border-table-border bg-card rounded-sm overflow-hidden;
-  }
-
-  .portal-table thead {
-    @apply bg-table-header;
+    @apply w-full border-collapse bg-card text-sm;
   }
 
   .portal-table th {
-    @apply border border-table-border px-4 py-3 text-left text-sm font-semibold 
-           text-foreground tracking-tight;
+    background-color: hsl(var(--table-header));
+    color: hsl(var(--table-header-fg));
+    @apply px-4 py-3 text-left text-sm font-semibold border border-table-border;
   }
 
   .portal-table td {
-    @apply border border-table-border px-4 py-3 text-sm
-           transition-colors duration-150;
-  }
-
-  .portal-table tbody tr {
-    @apply transition-colors duration-150;
-  }
-
-  .portal-table tbody tr:nth-child(even) {
-    @apply bg-table-row-alt;
+    @apply border border-table-border px-4 py-3 text-sm;
   }
 
   .portal-table tbody tr:hover {
-    @apply bg-accent/50;
+    @apply bg-muted/50;
   }
 
-  /* ====== CARD & SECTION ====== */
-  .card-section {
-    @apply bg-card border border-border rounded-sm p-6 shadow-sm;
+  .portal-table tr:nth-child(even) {
+    @apply bg-table-row-alt;
   }
 
-  .card-header {
-    @apply flex items-center justify-between mb-4 pb-4 border-b border-border;
+  .table-wrapper {
+    @apply overflow-x-auto border border-border rounded;
   }
 
-  .card-title {
-    @apply text-lg font-semibold text-foreground;
+  /* Forms */
+  .form-section {
+    @apply bg-card border border-border p-6 mb-6 rounded;
   }
 
-  /* ====== STATUS BADGES ====== */
-  .status-badge {
-    @apply inline-flex items-center px-2.5 py-1.5 text-xs font-semibold 
-           rounded-sm transition-colors duration-150;
+  .form-label {
+    @apply block text-sm font-medium text-foreground mb-1;
   }
 
-  .status-pending {
-    @apply bg-warning/20 text-warning;
+  .form-input {
+    @apply w-full border border-input px-3 py-2 text-sm bg-card rounded-sm
+           focus:outline-none focus:ring-2 focus:ring-ring transition-colors;
   }
 
-  .status-inprocess {
-    @apply bg-primary/20 text-primary;
+  .form-select {
+    @apply w-full border border-input px-3 py-2 text-sm bg-card rounded-sm
+           focus:outline-none focus:ring-2 focus:ring-ring transition-colors;
   }
 
-  .status-completed {
-    @apply bg-success/20 text-success;
+  .form-textarea {
+    @apply w-full border border-input px-3 py-2 text-sm bg-card rounded-sm
+           focus:outline-none focus:ring-2 focus:ring-ring min-h-[80px] transition-colors;
   }
 
-  .status-rejected {
-    @apply bg-destructive/20 text-destructive;
+  /* Buttons */
+  .btn-primary {
+    @apply bg-primary text-primary-foreground px-6 py-2 text-sm font-semibold rounded-sm
+           hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-ring
+           transition-opacity disabled:opacity-50;
   }
 
-  /* ====== RADIO CARDS ====== */
+  .btn-secondary {
+    @apply bg-secondary text-secondary-foreground border border-border px-6 py-2 text-sm font-medium rounded-sm
+           hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring transition-colors;
+  }
+
+  .btn-destructive {
+    @apply bg-destructive text-destructive-foreground px-6 py-2 text-sm font-semibold rounded-sm
+           hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-ring
+           transition-opacity disabled:opacity-50;
+  }
+
+  .btn-success {
+    @apply bg-success text-success-foreground px-6 py-2 text-sm font-semibold rounded-sm
+           hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-ring
+           transition-opacity disabled:opacity-50;
+  }
+
+  .btn-sm {
+    @apply px-3 py-1 text-xs;
+  }
+
+  /* Radio cards */
   .radio-card {
-    @apply border-2 border-border p-4 rounded-sm cursor-pointer 
-           transition-all duration-200 hover:border-primary/50 hover:bg-accent/20;
+    @apply border-2 border-border p-6 cursor-pointer transition-colors rounded-sm;
   }
 
   .radio-card:hover {
-    @apply shadow-sm;
+    border-color: hsl(var(--primary));
   }
 
   .radio-card.selected {
-    @apply border-primary bg-primary/5;
+    @apply bg-accent;
+    border-color: hsl(var(--primary));
   }
 
-  /* ====== TYPOGRAPHY HIERARCHY ====== */
-  .page-title {
-    @apply text-2xl font-bold text-foreground mb-6;
+  /* Status badges */
+  .status-pending {
+    @apply bg-warning/20 text-warning px-2 py-1 text-xs font-semibold rounded-sm inline-block;
   }
 
-  .section-title {
-    @apply text-lg font-semibold text-foreground mb-4;
+  .status-inprocess {
+    @apply bg-primary/20 text-primary px-2 py-1 text-xs font-semibold rounded-sm inline-block;
   }
 
-  .subsection-title {
-    @apply text-base font-semibold text-foreground mb-3;
+  .status-completed {
+    @apply bg-success/20 text-success px-2 py-1 text-xs font-semibold rounded-sm inline-block;
   }
 
-  .breadcrumb {
-    @apply text-sm text-muted-foreground mb-4 flex items-center gap-2;
+  .status-rejected {
+    @apply bg-destructive/20 text-destructive px-2 py-1 text-xs font-semibold rounded-sm inline-block;
   }
 
-  /* ====== ALERT & NOTE BOXES ====== */
-  .note-box {
-    @apply bg-accent/50 border-l-4 border-primary p-4 rounded-r-sm text-sm text-foreground;
+  .status-payment-pending {
+    @apply bg-warning/20 text-warning px-2 py-1 text-xs font-semibold rounded-sm inline-block;
   }
 
-  .alert-info {
-    @apply bg-primary/10 border-l-4 border-primary p-4 rounded-r-sm text-sm text-foreground;
-  }
-
-  .alert-warning {
-    @apply bg-warning/10 border-l-4 border-warning p-4 rounded-r-sm text-sm text-foreground;
-  }
-
-  .alert-success {
-    @apply bg-success/10 border-l-4 border-success p-4 rounded-r-sm text-sm text-foreground;
-  }
-
-  .alert-error {
-    @apply bg-destructive/10 border-l-4 border-destructive p-4 rounded-r-sm text-sm text-foreground;
-  }
-
-  /* ====== LOADING SKELETON ====== */
+  /* Loading skeleton */
   .skeleton {
-    @apply animate-pulse bg-muted rounded-sm;
-  }
-
-  .skeleton-text {
-    @apply skeleton h-4 w-3/4;
-  }
-
-  .skeleton-avatar {
-    @apply skeleton h-10 w-10 rounded-full;
-  }
-
-  /* ====== MICRO-INTERACTIONS ====== */
-  .hover-lift {
-    @apply transition-all duration-200 hover:shadow-md hover:translate-y-[-2px];
-  }
-
-  .hover-fade {
-    @apply transition-opacity duration-200 hover:opacity-80;
+    @apply bg-muted rounded animate-pulse;
   }
 
   /* Empty state */
   .empty-state {
-    @apply flex flex-col items-center justify-center py-12 text-center;
-  }
-
-  .empty-state-icon {
-    @apply w-12 h-12 text-muted-foreground mb-3;
+    @apply text-center py-12;
   }
 
   .empty-state-title {
-    @apply text-base font-semibold text-foreground mb-1;
+    @apply text-lg font-semibold text-muted-foreground mb-2;
   }
 
-  .empty-state-text {
-    @apply text-sm text-muted-foreground;
+  .empty-state-description {
+    @apply text-sm text-muted-foreground mb-4;
+  }
+
+  /* Page helpers */
+  .page-title {
+    @apply text-xl font-semibold text-foreground border-b border-border pb-3 mb-6;
+  }
+
+  .breadcrumb {
+    @apply text-sm text-muted-foreground mb-4;
+  }
+
+  .note-box {
+    @apply bg-accent border-l-4 border-primary p-4 text-sm rounded-sm;
   }
 }
 

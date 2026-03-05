@@ -7,6 +7,9 @@ import { adminApi } from "@/api/admin";
 import { useAuth } from "@/context/AuthContext";
 import PortalHeader from "@/components/PortalHeader";
 import PortalFooter from "@/components/PortalFooter";
+import StatusBadge from "@/components/StatusBadge";
+import { TableSkeleton } from "@/components/LoadingSkeleton";
+import { formatDate as sharedFormatDate } from "@/lib/statusUtils";
 
 const AdminReportsPage = () => {
   const navigate = useNavigate();
@@ -85,40 +88,7 @@ const AdminReportsPage = () => {
     }
   };
 
-  const getStatusClass = (status: string) => {
-    switch (status) {
-      case "Completed":
-      case "COMPLETED":
-        return "status-completed";
-      case "In Process":
-      case "IN_PROCESS":
-        return "status-inprocess";
-      default:
-        return "status-pending";
-    }
-  };
-
-  const getStatusDisplay = (status: string) => {
-    switch (status) {
-      case "COMPLETED": return "Completed";
-      case "IN_PROCESS": return "In Process";
-      case "PENDING_PAYMENT_APPROVAL": return "Pending";
-      case "PAYMENT_APPROVED": return "Payment Approved";
-      case "REJECTED": return "Rejected";
-      case "PAYMENT_REJECTED": return "Rejected";
-      default: return status || "Pending";
-    }
-  };
-
-  const formatDate = (dateString: string) => {
-    if (!dateString || dateString === "-") return "-";
-    const date = new Date(dateString);
-    return date.toLocaleDateString("en-IN", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    });
-  };
+  const formatDate = sharedFormatDate;
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
@@ -193,9 +163,7 @@ const AdminReportsPage = () => {
         </div>
 
         {loading ? (
-          <div className="text-center py-12 text-muted-foreground">
-            Loading reports...
-          </div>
+          <TableSkeleton rows={5} cols={10} />
         ) : (
           <div className="form-section p-0 overflow-hidden">
             <div className="overflow-x-auto">
@@ -241,9 +209,7 @@ const AdminReportsPage = () => {
                       <td>{report.applicationStatus || "Pending"}</td>
                       <td>{formatDate(report.completionDate || "")}</td>
                       <td>
-                        <span className={getStatusClass(report.status)}>
-                          {getStatusDisplay(report.status)}
-                        </span>
+                        <StatusBadge status={report.status} />
                       </td>
                     </tr>
                   ))}

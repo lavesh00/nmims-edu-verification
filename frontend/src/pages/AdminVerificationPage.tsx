@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast } from "@/hooks/use-toast";
-import BackButton from "@/components/BackButton";
 import { adminApi } from "@/api/admin";
 import { verificationApi } from "@/api/verificationRequests";
 import { useAuth } from "@/context/AuthContext";
@@ -162,17 +161,8 @@ const AdminVerificationPage = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex flex-col bg-background">
-        <PortalHeader showLogout userType="Examination Department" onLogout={handleLogout} />
-        <main className="flex-1 flex items-center justify-center">
-          <div className="text-center">
-            <div className="animate-pulse mb-4">
-              <div className="h-8 w-48 bg-muted rounded-sm mx-auto mb-2"></div>
-              <div className="h-4 w-32 bg-muted rounded-sm mx-auto"></div>
-            </div>
-            <p className="text-muted-foreground">Loading request...</p>
-          </div>
-        </main>
+      <div className="min-h-screen flex items-center justify-center">
+        <p className="text-muted-foreground">Loading request...</p>
       </div>
     );
   }
@@ -197,42 +187,39 @@ const AdminVerificationPage = () => {
       />
 
       <main className="flex-1 max-w-4xl mx-auto w-full px-6 py-8">
-        <div className="flex items-center gap-4 mb-8">
-          <BackButton label="Back to Dashboard" />
-          <h1 className="text-xl font-bold">Document Approval</h1>
-        </div>
+        <h1 className="text-xl font-bold mb-8">Document Approval</h1>
 
         {/* Document Request Details Table */}
-        <div className="card-section mb-8 overflow-hidden">
+        <div className="table-wrapper mb-8">
           <table className="portal-table">
             <tbody>
-              <tr className="border-b">
-                <td className="border-r p-4 font-semibold text-foreground bg-muted w-1/3">
+              <tr>
+                <td className="font-medium bg-muted/50 w-1/3">
                   Document request details:
                 </td>
-                <td className="p-4">Education Verification Confirmation</td>
+                <td>Education Verification Confirmation</td>
               </tr>
-              <tr className="border-b">
-                <td className="border-r p-4 font-semibold">Name:</td>
-                <td className="p-4">{request.firstName} {request.lastName}</td>
+              <tr>
+                <td className="font-medium">Name:</td>
+                <td>{request.firstName} {request.lastName}</td>
               </tr>
-              <tr className="border-b">
-                <td className="border-r p-4 font-semibold">Passing Year / Department:</td>
-                <td className="p-4">
+              <tr>
+                <td className="font-medium">Passing Year / Department:</td>
+                <td>
                   {request.yearOfPassing} / {request.programmeName}
                 </td>
               </tr>
-              <tr className="border-b">
-                <td className="border-r p-4 font-semibold">Student ID:</td>
-                <td className="p-4">{request.studentNumber}</td>
-              </tr>
-              <tr className="border-b">
-                <td className="border-r p-4 font-semibold">CGPA:</td>
-                <td className="p-4">{request.cgpa}</td>
+              <tr>
+                <td className="font-medium">Student ID:</td>
+                <td>{request.studentNumber}</td>
               </tr>
               <tr>
-                <td className="border-r p-4 font-semibold">Receiver Number / Email:</td>
-                <td className="p-4">
+                <td className="font-medium">CGPA:</td>
+                <td>{request.cgpa}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">Receiver Number / Email:</td>
+                <td>
                   <div>{request.contactNumber || "N/A"}</div>
                   <div>{request.receiverEmail || "N/A"}</div>
                 </td>
@@ -253,7 +240,7 @@ const AdminVerificationPage = () => {
                   href={url}
                   target="_blank"
                   rel="noreferrer"
-                  className="text-blue-600 underline mb-2 block hover:text-blue-800"
+                  className="text-primary underline mb-2 block hover:opacity-80"
                 >
                   View {att.originalName || att.fileCategory || "Document"}
                 </a>
@@ -268,7 +255,7 @@ const AdminVerificationPage = () => {
             href={verificationApi.getAttachmentUrl(id!, request.degreeCertificateId)}
             target="_blank"
             rel="noreferrer"
-            className="text-blue-600 underline mb-2 block hover:text-blue-800"
+            className="text-primary underline mb-2 block hover:opacity-80"
           >
             View Degree Certificate
           </a>
@@ -278,7 +265,7 @@ const AdminVerificationPage = () => {
             href={verificationApi.getAttachmentUrl(id!, request.marksheetId)}
             target="_blank"
             rel="noreferrer"
-            className="text-blue-600 underline mb-6 block hover:text-blue-800"
+            className="text-primary underline mb-6 block hover:opacity-80"
           >
             View Marksheet
           </a>
@@ -286,7 +273,7 @@ const AdminVerificationPage = () => {
 
         {/* Upload Document */}
         <div className="form-section">
-          <h3 className="subsection-title">Upload Additional Document:</h3>
+          <h3 className="font-medium mb-3">Upload Additional Document:</h3>
           <div className="flex gap-3 items-end">
             <div className="flex-1">
               <input
@@ -299,7 +286,7 @@ const AdminVerificationPage = () => {
             <button
               onClick={handleUploadDocument}
               disabled={!uploadFile}
-              className="btn-md btn-primary"
+              className="btn-primary btn-sm"
             >
               Upload
             </button>
@@ -308,9 +295,8 @@ const AdminVerificationPage = () => {
 
         {/* Approval Options */}
         <div className="form-section">
-          <h3 className="subsection-title">Select Action:</h3>
           <div className="space-y-3">
-            <div className="flex items-center p-3 border border-border rounded-sm hover:bg-accent/30 transition-colors cursor-pointer">
+            <div className="flex items-center">
               <input
                 type="radio"
                 id="approved"
@@ -318,13 +304,13 @@ const AdminVerificationPage = () => {
                 value="approved"
                 checked={action === "approved"}
                 onChange={() => setAction("approved")}
-                className="mr-3 cursor-pointer"
+                className="mr-3"
               />
-              <label htmlFor="approved" className="cursor-pointer font-medium flex-1">
+              <label htmlFor="approved" className="cursor-pointer font-medium">
                 Approved - Generate Confirmation Document
               </label>
             </div>
-            <div className="flex items-center p-3 border border-border rounded-sm hover:bg-accent/30 transition-colors cursor-pointer">
+            <div className="flex items-center">
               <input
                 type="radio"
                 id="not_approved"
@@ -332,13 +318,13 @@ const AdminVerificationPage = () => {
                 value="not_approved"
                 checked={action === "not-approved"}
                 onChange={() => setAction("not-approved")}
-                className="mr-3 cursor-pointer"
+                className="mr-3"
               />
-              <label htmlFor="not_approved" className="cursor-pointer font-medium flex-1">
+              <label htmlFor="not_approved" className="cursor-pointer font-medium">
                 Not Approved - Generate Rejection Document
               </label>
             </div>
-            <div className="flex items-center p-3 border border-border rounded-sm hover:bg-accent/30 transition-colors cursor-pointer">
+            <div className="flex items-center">
               <input
                 type="radio"
                 id="forward"
@@ -346,9 +332,9 @@ const AdminVerificationPage = () => {
                 value="forward"
                 checked={action === "forward"}
                 onChange={() => setAction("forward")}
-                className="mr-3 cursor-pointer"
+                className="mr-3"
               />
-              <label htmlFor="forward" className="cursor-pointer font-medium flex-1">
+              <label htmlFor="forward" className="cursor-pointer font-medium">
                 Forward for review
               </label>
             </div>
@@ -357,7 +343,7 @@ const AdminVerificationPage = () => {
 
         {/* Rejection Reason Section */}
         {action === "not-approved" && (
-          <div className="form-section bg-destructive/5 border-destructive/20">
+          <div className="form-section border-l-4 border-l-destructive">
             <label className="form-label">Reason for Rejection:</label>
             <textarea
               value={rejectionReason}
@@ -374,7 +360,7 @@ const AdminVerificationPage = () => {
 
         {/* Forward Email Section */}
         {action === "forward" && (
-          <div className="form-section bg-primary/5 border-primary/20">
+          <div className="form-section border-l-4 border-l-primary">
             <label className="form-label">Email addresses (semicolon separated if multiple):</label>
             <textarea
               value={forwardEmails}
@@ -394,17 +380,17 @@ const AdminVerificationPage = () => {
           <button
             onClick={handleSubmit}
             disabled={submitting}
-            className="btn-lg btn-primary"
+            className="btn-primary px-12"
           >
             {submitting ? "Processing..." : "Submit"}
           </button>
         </div>
 
         {/* Note at bottom */}
-        <p className="text-center text-sm text-gray-700 mt-6">
+        <p className="text-center text-sm text-muted-foreground mt-6">
           Confirmation/Rejection documents are automatically generated with student details
         </p>
-        <p className="text-center text-sm text-gray-600 mt-2">
+        <p className="text-center text-sm text-muted-foreground mt-2">
           Student will receive approval/rejection document on their registered email ID
         </p>
       </main>
