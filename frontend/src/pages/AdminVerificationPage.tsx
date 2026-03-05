@@ -190,36 +190,36 @@ const AdminVerificationPage = () => {
         <h1 className="text-xl font-bold mb-8">Document Approval</h1>
 
         {/* Document Request Details Table */}
-        <div className="border rounded-lg mb-8 overflow-hidden">
-          <table className="w-full border-collapse">
+        <div className="table-wrapper mb-8">
+          <table className="portal-table">
             <tbody>
-              <tr className="border-b">
-                <td className="border-r p-4 font-medium bg-gray-50 w-1/3">
+              <tr>
+                <td className="font-medium bg-muted/50 w-1/3">
                   Document request details:
                 </td>
-                <td className="p-4">Education Verification Confirmation</td>
+                <td>Education Verification Confirmation</td>
               </tr>
-              <tr className="border-b">
-                <td className="border-r p-4 font-medium">Name:</td>
-                <td className="p-4">{request.firstName} {request.lastName}</td>
+              <tr>
+                <td className="font-medium">Name:</td>
+                <td>{request.firstName} {request.lastName}</td>
               </tr>
-              <tr className="border-b">
-                <td className="border-r p-4 font-medium">Passing Year / Department:</td>
-                <td className="p-4">
+              <tr>
+                <td className="font-medium">Passing Year / Department:</td>
+                <td>
                   {request.yearOfPassing} / {request.programmeName}
                 </td>
               </tr>
-              <tr className="border-b">
-                <td className="border-r p-4 font-medium">Student ID:</td>
-                <td className="p-4">{request.studentNumber}</td>
-              </tr>
-              <tr className="border-b">
-                <td className="border-r p-4 font-medium">CGPA:</td>
-                <td className="p-4">{request.cgpa}</td>
+              <tr>
+                <td className="font-medium">Student ID:</td>
+                <td>{request.studentNumber}</td>
               </tr>
               <tr>
-                <td className="border-r p-4 font-medium">Receiver Number / Email:</td>
-                <td className="p-4">
+                <td className="font-medium">CGPA:</td>
+                <td>{request.cgpa}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">Receiver Number / Email:</td>
+                <td>
                   <div>{request.contactNumber || "N/A"}</div>
                   <div>{request.receiverEmail || "N/A"}</div>
                 </td>
@@ -240,7 +240,7 @@ const AdminVerificationPage = () => {
                   href={url}
                   target="_blank"
                   rel="noreferrer"
-                  className="text-blue-600 underline mb-2 block hover:text-blue-800"
+                  className="text-primary underline mb-2 block hover:opacity-80"
                 >
                   View {att.originalName || att.fileCategory || "Document"}
                 </a>
@@ -255,7 +255,7 @@ const AdminVerificationPage = () => {
             href={verificationApi.getAttachmentUrl(id!, request.degreeCertificateId)}
             target="_blank"
             rel="noreferrer"
-            className="text-blue-600 underline mb-2 block hover:text-blue-800"
+            className="text-primary underline mb-2 block hover:opacity-80"
           >
             View Degree Certificate
           </a>
@@ -265,14 +265,14 @@ const AdminVerificationPage = () => {
             href={verificationApi.getAttachmentUrl(id!, request.marksheetId)}
             target="_blank"
             rel="noreferrer"
-            className="text-blue-600 underline mb-6 block hover:text-blue-800"
+            className="text-primary underline mb-6 block hover:opacity-80"
           >
             View Marksheet
           </a>
         )}
 
         {/* Upload Document */}
-        <div className="border rounded-lg p-6 mb-8 bg-gray-50">
+        <div className="form-section">
           <h3 className="font-medium mb-3">Upload Additional Document:</h3>
           <div className="flex gap-3 items-end">
             <div className="flex-1">
@@ -286,7 +286,7 @@ const AdminVerificationPage = () => {
             <button
               onClick={handleUploadDocument}
               disabled={!uploadFile}
-              className="bg-blue-500 text-white px-4 py-2 rounded text-sm hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="btn-primary btn-sm"
             >
               Upload
             </button>
@@ -294,7 +294,7 @@ const AdminVerificationPage = () => {
         </div>
 
         {/* Approval Options */}
-        <div className="border rounded-lg p-6 mb-8 bg-gray-50">
+        <div className="form-section">
           <div className="space-y-3">
             <div className="flex items-center">
               <input
@@ -343,16 +343,16 @@ const AdminVerificationPage = () => {
 
         {/* Rejection Reason Section */}
         {action === "not-approved" && (
-          <div className="border rounded-lg p-6 bg-red-50 mb-8">
-            <label className="block font-medium mb-3">Reason for Rejection:</label>
+          <div className="form-section border-l-4 border-l-destructive">
+            <label className="form-label">Reason for Rejection:</label>
             <textarea
               value={rejectionReason}
               onChange={(e) => setRejectionReason(e.target.value)}
               placeholder="Enter reason for rejection (will appear on rejection document)..."
-              className="w-full border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+              className="form-textarea"
               rows={4}
             />
-            <p className="text-xs text-gray-600 mt-2">
+            <p className="text-xs text-muted-foreground mt-2">
               This reason will be included in the rejection document sent to the student.
             </p>
           </div>
@@ -360,16 +360,16 @@ const AdminVerificationPage = () => {
 
         {/* Forward Email Section */}
         {action === "forward" && (
-          <div className="border rounded-lg p-6 bg-blue-50 mb-8">
-            <label className="block font-medium mb-2">Email addresses (semicolon separated if multiple):</label>
+          <div className="form-section border-l-4 border-l-primary">
+            <label className="form-label">Email addresses (semicolon separated if multiple):</label>
             <textarea
               value={forwardEmails}
               onChange={(e) => setForwardEmails(e.target.value)}
               placeholder="reviewer1@nmims.edu; reviewer2@nmims.edu; reviewer3@nmims.edu"
-              className="w-full border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="form-textarea"
               rows={3}
             />
-            <p className="text-xs text-gray-600 mt-2">
+            <p className="text-xs text-muted-foreground mt-2">
               Enter multiple email addresses separated by semicolons (;)
             </p>
           </div>
@@ -380,17 +380,17 @@ const AdminVerificationPage = () => {
           <button
             onClick={handleSubmit}
             disabled={submitting}
-            className="bg-orange-500 text-white px-12 py-2 rounded font-medium hover:bg-orange-600 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="btn-primary px-12"
           >
             {submitting ? "Processing..." : "Submit"}
           </button>
         </div>
 
         {/* Note at bottom */}
-        <p className="text-center text-sm text-gray-700 mt-6">
+        <p className="text-center text-sm text-muted-foreground mt-6">
           Confirmation/Rejection documents are automatically generated with student details
         </p>
-        <p className="text-center text-sm text-gray-600 mt-2">
+        <p className="text-center text-sm text-muted-foreground mt-2">
           Student will receive approval/rejection document on their registered email ID
         </p>
       </main>

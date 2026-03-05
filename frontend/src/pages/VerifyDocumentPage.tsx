@@ -167,20 +167,20 @@ const VerifyDocumentPage = () => {
           {/* Row 1: Student Number, First Name, Last Name, School */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div>
-              <label className="block text-sm font-medium mb-1">SAP/Registration Number<span className="text-red-500">*</span></label>
-              <input type="text" placeholder="Enter SAP/Registration Number" value={studentNumber} onChange={(e) => setStudentNumber(e.target.value)} className="w-full border rounded px-3 py-2" />
+              <label className="form-label">SAP/Registration Number<span className="text-red-500">*</span></label>
+              <input type="text" placeholder="Enter SAP/Registration Number" value={studentNumber} onChange={(e) => setStudentNumber(e.target.value)} className="form-input" />
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1">First Name<span className="text-red-500">*</span></label>
-              <input type="text" placeholder="First Name" value={firstName} onChange={(e) => setFirstName(e.target.value)} className="w-full border rounded px-3 py-2" />
+              <label className="form-label">First Name<span className="text-red-500">*</span></label>
+              <input type="text" placeholder="First Name" value={firstName} onChange={(e) => setFirstName(e.target.value)} className="form-input" />
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1">Last Name<span className="text-red-500">*</span></label>
-              <input type="text" placeholder="Last Name" value={lastName} onChange={(e) => setLastName(e.target.value)} className="w-full border rounded px-3 py-2" />
+              <label className="form-label">Last Name<span className="text-red-500">*</span></label>
+              <input type="text" placeholder="Last Name" value={lastName} onChange={(e) => setLastName(e.target.value)} className="form-input" />
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1">School Name<span className="text-red-500">*</span></label>
-              <select value={schoolId} onChange={(e) => setSchoolId(e.target.value ? Number(e.target.value) : "")} className="w-full border rounded px-3 py-2">
+              <label className="form-label">School Name<span className="text-red-500">*</span></label>
+              <select value={schoolId} onChange={(e) => setSchoolId(e.target.value ? Number(e.target.value) : "")} className="form-input">
                 <option value="">Select School</option>
                 {schools.map((s) => (<option key={s.id} value={s.id}>{s.fullName}</option>))}
               </select>
@@ -190,56 +190,56 @@ const VerifyDocumentPage = () => {
           {/* Row 2: Campus, Programme, Stream */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className="block text-sm font-medium mb-1">Campus Name<span className="text-red-500">*</span></label>
-              <select value={campusId} onChange={(e) => setCampusId(e.target.value ? Number(e.target.value) : "")} className="w-full border rounded px-3 py-2">
+              <label className="form-label">Campus Name<span className="text-red-500">*</span></label>
+              <select value={campusId} onChange={(e) => setCampusId(e.target.value ? Number(e.target.value) : "")} className="form-input">
                 <option value="">Select Campus</option>
                 {campuses.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1">Programme Name<span className="text-red-500">*</span></label>
-              <select value={programmeId} onChange={(e) => setProgrammeId(e.target.value ? Number(e.target.value) : "")} className="w-full border rounded px-3 py-2">
+              <label className="form-label">Programme Name<span className="text-red-500">*</span></label>
+              <select value={programmeId} onChange={(e) => setProgrammeId(e.target.value ? Number(e.target.value) : "")} className="form-input">
                 <option value="">Select Programme</option>
                 {programmes.map((p) => (<option key={p.id} value={p.id}>{p.name}</option>))}
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1">Stream</label>
-              <input type="text" placeholder="Stream" value={stream} onChange={(e) => setStream(e.target.value)} className="w-full border rounded px-3 py-2" />
+              <label className="form-label">Stream</label>
+              <input type="text" placeholder="Stream" value={stream} onChange={(e) => setStream(e.target.value)} className="form-input" />
             </div>
           </div>
 
           {/* Row 3: Semester, Year of Passing, CGPA */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className="block text-sm font-medium mb-1">Semester</label>
-              <input type="text" placeholder="Semester" value={semester} onChange={(e) => setSemester(e.target.value)} className="w-full border rounded px-3 py-2" />
+              <label className="form-label">Semester</label>
+              <input type="text" placeholder="Semester" value={semester} onChange={(e) => setSemester(e.target.value)} className="form-input" />
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1">Year of Passing<span className="text-red-500">*</span></label>
-              <select value={yearOfPassing} onChange={(e) => setYearOfPassing(e.target.value)} className="w-full border rounded px-3 py-2">
+              <label className="form-label">Year of Passing<span className="text-red-500">*</span></label>
+              <select value={yearOfPassing} onChange={(e) => setYearOfPassing(e.target.value)} className="form-input">
                 <option value="">Select Year of Passing</option>
                 {YEAR_OPTIONS.map((y) => (<option key={y} value={y}>{y}</option>))}
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1">CGPA</label>
-              <input type="text" placeholder="CGPA" value={cgpa} onChange={(e) => setCgpa(e.target.value)} className="w-full border rounded px-3 py-2" />
+              <label className="form-label">CGPA</label>
+              <input type="text" placeholder="CGPA" value={cgpa} onChange={(e) => setCgpa(e.target.value)} className="form-input" />
             </div>
           </div>
 
           {/* Row 4: Contact, Email, Request Type */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className="block text-sm font-medium mb-1">Contact Number<span className="text-red-500">*</span></label>
-              <input type="tel" placeholder="10-digit contact number" value={contactNumber} onChange={(e) => setContactNumber(e.target.value)} maxLength={10} className="w-full border rounded px-3 py-2" />
+              <label className="form-label">Contact Number<span className="text-red-500">*</span></label>
+              <input type="tel" placeholder="10-digit contact number" value={contactNumber} onChange={(e) => setContactNumber(e.target.value)} maxLength={10} className="form-input" />
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1">Email for Receiving Approved Doc<span className="text-red-500">*</span></label>
-              <input type="email" placeholder="Email" value={receiverEmail} onChange={(e) => setReceiverEmail(e.target.value)} className="w-full border rounded px-3 py-2" />
+              <label className="form-label">Email for Receiving Approved Doc<span className="text-red-500">*</span></label>
+              <input type="email" placeholder="Email" value={receiverEmail} onChange={(e) => setReceiverEmail(e.target.value)} className="form-input" />
             </div>
             <div>
-              <label className="block text-sm font-medium mb-2">Request Type<span className="text-red-500">*</span></label>
+              <label className="form-label">Request Type<span className="text-red-500">*</span></label>
               <div className="space-y-2">
                 <label className="flex items-center cursor-pointer">
                   <input type="radio" name="requestType" value="Regular" checked={requestType === "Regular"} onChange={() => setRequestType("Regular")} className="mr-2" />
@@ -255,48 +255,48 @@ const VerifyDocumentPage = () => {
 
           {/* Amount Payable */}
           <div>
-            <label className="block text-sm font-medium mb-1">Total Amount to Pay (including GST)</label>
+            <label className="form-label">Total Amount to Pay (including GST)</label>
             <div className="flex items-end gap-4">
-              <div className="w-48 border rounded px-3 py-2 bg-gray-50">
+              <div className="w-48 form-input bg-muted">
                 <span className="text-sm font-medium">{feeData.amount_payable > 0 ? `Rs. ${feeData.amount_payable}/-` : "--"}</span>
               </div>
-              <span className="text-sm text-gray-600">(including 18% GST)</span>
+              <span className="text-sm text-muted-foreground">(including 18% GST)</span>
             </div>
           </div>
 
           {/* Upload Degree Certificate */}
           <div>
-            <label className="block text-sm font-medium mb-2">Upload Degree Certificate (PDF)<span className="text-red-500">*</span></label>
+            <label className="form-label">Upload Degree Certificate (PDF)<span className="text-red-500">*</span></label>
             <div className="flex items-center gap-3">
               <label className="bg-yellow-100 border border-yellow-300 rounded px-4 py-2 cursor-pointer hover:bg-yellow-50">
                 Choose file
                 <input type="file" accept="application/pdf" onChange={(e) => { const f = e.target.files?.[0]; if (f && validatePdfFile(f, "Degree Certificate")) setDegreeCertificateFile(f); else e.currentTarget.value = ""; }} className="hidden" />
               </label>
-              <span className="text-sm text-gray-600">{degreeCertificateFile ? degreeCertificateFile.name : "No file chosen"}</span>
+              <span className="text-sm text-muted-foreground">{degreeCertificateFile ? degreeCertificateFile.name : "No file chosen"}</span>
             </div>
           </div>
 
           {/* Upload Marksheet */}
           <div>
-            <label className="block text-sm font-medium mb-2">Upload All Year Marksheets (single PDF)<span className="text-red-500">*</span></label>
+            <label className="form-label">Upload All Year Marksheets (single PDF)<span className="text-red-500">*</span></label>
             <div className="flex items-center gap-3">
               <label className="bg-yellow-100 border border-yellow-300 rounded px-4 py-2 cursor-pointer hover:bg-yellow-50">
                 Choose file
                 <input type="file" accept="application/pdf" onChange={(e) => { const f = e.target.files?.[0]; if (f && validatePdfFile(f, "Marksheet")) setMarksheetFile(f); else e.currentTarget.value = ""; }} className="hidden" />
               </label>
-              <span className="text-sm text-gray-600">{marksheetFile ? marksheetFile.name : "No file chosen"}</span>
+              <span className="text-sm text-muted-foreground">{marksheetFile ? marksheetFile.name : "No file chosen"}</span>
             </div>
           </div>
 
           {/* Proceed to Payment */}
           <div className="flex justify-center py-4">
-            <button onClick={handleProceedToPayment} disabled={loading} className="bg-orange-500 text-white px-12 py-2 rounded font-medium hover:bg-orange-600 disabled:opacity-50">
+            <button onClick={handleProceedToPayment} disabled={loading} className="btn-primary px-12">
               {loading ? "Submitting..." : "Proceed to Payment"}
             </button>
           </div>
 
-          <div className="mt-8 p-4 bg-gray-50 border rounded">
-            <p className="text-sm text-gray-700">
+          <div className="note-box mt-8">
+            <p className="text-sm">
               In case of applications received from Bar Councils/ Pharma Councils, Government employers like Railways, PWD etc will skip the payment gateway.
             </p>
           </div>
@@ -308,28 +308,28 @@ const VerifyDocumentPage = () => {
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-lg shadow-lg max-w-md w-full p-8">
             <div className="text-center mb-6">
-              <div className="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4"><span className="text-2xl">&#128179;</span></div>
+              <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4"><span className="text-2xl">&#128179;</span></div>
               <h2 className="text-2xl font-bold">Payment Required</h2>
             </div>
-            <div className="bg-gray-50 p-4 rounded mb-6 space-y-2">
+            <div className="bg-muted p-4 rounded mb-6 space-y-2">
               <div className="flex justify-between text-sm">
-                <span className="text-gray-600">Base Amount:</span>
+                <span className="text-muted-foreground">Base Amount:</span>
                 <span className="font-medium">Rs. {submittedRequest.baseAmount}/-</span>
               </div>
               <div className="flex justify-between text-sm">
-                <span className="text-gray-600">GST (18%):</span>
+                <span className="text-muted-foreground">GST (18%):</span>
                 <span className="font-medium">Rs. {submittedRequest.gstAmount}/-</span>
               </div>
               <div className="border-t pt-2 flex justify-between">
                 <span className="font-semibold">Total Payable:</span>
-                <span className="font-bold text-lg text-blue-600">Rs. {submittedRequest.amountPayable}/-</span>
+                <span className="font-bold text-lg text-primary">Rs. {submittedRequest.amountPayable}/-</span>
               </div>
             </div>
             <div className="mb-6">
-              <p className="text-sm text-gray-700 mb-3">Select Payment Method:</p>
+              <p className="text-sm text-foreground mb-3">Select Payment Method:</p>
               <div className="space-y-2">
                 {["Card", "UPI/QR Code", "Netbanking", "Wallet", "Pay Later"].map((method) => (
-                  <label key={method} className="flex items-center p-2 border rounded cursor-pointer hover:bg-gray-50">
+                  <label key={method} className="flex items-center p-2 border rounded cursor-pointer hover:bg-muted">
                     <input type="radio" name="payment" defaultChecked={method === "Card"} className="mr-3" />
                     <span className="text-sm font-medium">{method}</span>
                   </label>
@@ -337,8 +337,8 @@ const VerifyDocumentPage = () => {
               </div>
             </div>
             <div className="flex gap-3">
-              <button onClick={() => setShowPaymentModal(false)} className="flex-1 px-4 py-2 border rounded font-medium hover:bg-gray-50">Cancel</button>
-              <button onClick={handlePaymentComplete} disabled={payingLoading} className="flex-1 px-4 py-2 bg-blue-500 text-white rounded font-medium hover:bg-blue-600 disabled:opacity-50">
+              <button onClick={() => setShowPaymentModal(false)} className="flex-1 btn-secondary">Cancel</button>
+              <button onClick={handlePaymentComplete} disabled={payingLoading} className="flex-1 btn-primary">
                 {payingLoading ? "Processing..." : "Pay Now"}
               </button>
             </div>

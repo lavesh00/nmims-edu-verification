@@ -5,6 +5,10 @@ import { useAuth } from "@/context/AuthContext";
 import { verificationApi } from "@/api/verificationRequests";
 import PortalHeader from "@/components/PortalHeader";
 import PortalFooter from "@/components/PortalFooter";
+import StatusBadge from "@/components/StatusBadge";
+import { TableSkeleton } from "@/components/LoadingSkeleton";
+import EmptyState from "@/components/EmptyState";
+import { formatDate } from "@/lib/statusUtils";
 
 const UserDashboardPage = () => {
   const navigate = useNavigate();
@@ -33,55 +37,8 @@ const UserDashboardPage = () => {
 
   const handleLogout = () => {
     authLogout();
-    toast({
-      title: "Logged Out",
-      description: "You have been successfully logged out",
-    });
+    toast({ title: "Logged Out", description: "You have been successfully logged out" });
     navigate("/");
-  };
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "COMPLETED":
-        return "bg-green-100 text-green-800";
-      case "REJECTED":
-      case "PAYMENT_REJECTED":
-        return "bg-red-100 text-red-800";
-      case "PAYMENT_APPROVED":
-        return "bg-indigo-100 text-indigo-800";
-      case "IN_PROCESS":
-        return "bg-yellow-100 text-yellow-800";
-      case "PENDING_PAYMENT_APPROVAL":
-        return "bg-orange-100 text-orange-800";
-      default:
-        return "bg-blue-100 text-blue-800";
-    }
-  };
-
-  const getStatusDisplay = (status: string) => {
-    switch (status) {
-      case "PENDING_PAYMENT_APPROVAL":
-        return "Payment Pending";
-      case "PAYMENT_APPROVED":
-        return "Payment Approved";
-      case "PAYMENT_REJECTED":
-        return "Rejected";
-      case "IN_PROCESS":
-        return "In Review";
-      case "COMPLETED":
-        return "Completed";
-      default:
-        return status || "Pending";
-    }
-  };
-
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString("en-IN", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    });
   };
 
   const handleDownloadInvoice = async (requestId: string) => {
@@ -90,131 +47,101 @@ const UserDashboardPage = () => {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `invoice-${requestId.substring(0, 8)}.html`;
+      link.download = `invoice-${requestId.substring(0, 8)}.pdf`;
       link.click();
       URL.revokeObjectURL(url);
-      toast({
-        title: "Invoice Downloaded",
-        description: "Invoice has been downloaded successfully.",
-      });
+      toast({ title: "Invoice Downloaded", description: "Invoice has been downloaded successfully." });
     } catch (err: any) {
-      toast({
-        title: "Download Failed",
-        description: err.message || "Could not download invoice",
-        variant: "destructive",
-      });
+      toast({ title: "Download Failed", description: err.message || "Could not download invoice", variant: "destructive" });
     }
   };
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
-      <PortalHeader
-        showLogout
-        userType={user?.userType || "User"}
-        onLogout={handleLogout}
-      />
+      <PortalHeader showLogout userType={user?.userType || "User"} onLogout={handleLogout} />
 
       <main className="flex-1 max-w-7xl mx-auto w-full px-6 py-8">
-        {/* Header with title and button */}
         <div className="flex items-center justify-between mb-8">
-          <h1 className="text-2xl font-bold">Document Verification</h1>
-          <button
-            onClick={() => navigate("/verify-document")}
-            className="bg-blue-500 text-white px-6 py-2 rounded font-medium hover:bg-blue-600"
-          >
+          <h1 className="page-title mb-0 border-0 pb-0">Document Verification</h1>
+          <button onClick={() => navigate("/verify-document")} className="btn-primary">
             Apply for Verification
           </button>
         </div>
 
-        {/* Loading state */}
-        {loading && (
-          <div className="flex justify-center py-12">
-            <div className="text-gray-500">Loading verification requests...</div>
-          </div>
+        {loading && <TableSkeleton rows={5} cols={8} />}
+
+        {!loading && userRequests.length === 0 && (
+          <EmptyState
+            title="No verification requests found"
+            description="Get started by submitting your first verification application."
+            actionLabel="Apply for Verification"
+            onAction={() => navigate("/verify-document")}
+          />
         )}
 
-        {/* Main Table */}
-        {!loading && (
-          <div className="overflow-x-auto border rounded-lg">
-            <table className="w-full border-collapse">
+        {!loading && userRequests.length > 0 && (
+          <div className="table-wrapper">
+            <table className="portal-table">
               <thead>
-                <tr className="bg-blue-100">
-                  <th className="border px-4 py-2 text-left text-sm font-semibold">Application Id</th>
-                  <th className="border px-4 py-2 text-left text-sm font-semibold">Name</th>
-                  <th className="border px-4 py-2 text-left text-sm font-semibold">Student No.</th>
-                  <th className="border px-4 py-2 text-left text-sm font-semibold">Passing Year</th>
-                  <th className="border px-4 py-2 text-left text-sm font-semibold">Program</th>
-                  <th className="border px-4 py-2 text-left text-sm font-semibold">Stream</th>
-                  <th className="border px-4 py-2 text-left text-sm font-semibold">Semester</th>
-                  <th className="border px-4 py-2 text-left text-sm font-semibold">Document</th>
-                  <th className="border px-4 py-2 text-left text-sm font-semibold">Status</th>
-                  <th className="border px-4 py-2 text-left text-sm font-semibold">Requested Date</th>
-                  <th className="border px-4 py-2 text-left text-sm font-semibold">Verified Doc</th>
-                  <th className="border px-4 py-2 text-left text-sm font-semibold">Download Invoice</th>
+                <tr>
+                  <th>S.No</th>
+                  <th>Name</th>
+                  <th>Student No.</th>
+                  <th>Passing Year</th>
+                  <th>Program</th>
+                  <th>Stream</th>
+                  <th>Semester</th>
+                  <th>Status</th>
+                  <th>Requested Date</th>
+                  <th>Verified Doc</th>
+                  <th>Invoice</th>
                 </tr>
               </thead>
               <tbody>
-                {userRequests.length > 0 ? (
-                  userRequests.map((req, index) => (
-                    <tr key={req.id} className="border-b hover:bg-gray-50">
-                      <td className="border px-4 py-3 text-sm">{String(index + 1).padStart(3, "0")}</td>
-                      <td className="border px-4 py-3 text-sm font-medium">{req.firstName} {req.lastName}</td>
-                      <td className="border px-4 py-3 text-sm">{req.studentNumber}</td>
-                      <td className="border px-4 py-3 text-sm">{req.yearOfPassing}</td>
-                      <td className="border px-4 py-3 text-sm">{req.programmeName}</td>
-                      <td className="border px-4 py-3 text-sm">{req.stream}</td>
-                      <td className="border px-4 py-3 text-sm">{req.semester}</td>
-                      <td className="border px-4 py-3 text-sm">
-                        {req.attachments && req.attachments.length > 0 ? "Grade Sheet/Degree" : "-"}
-                      </td>
-                      <td className="border px-4 py-3 text-sm">
-                        <span className={`px-2 py-1 rounded text-xs font-medium ${getStatusBadge(req.status)}`}>
-                          {getStatusDisplay(req.status)}
-                        </span>
-                      </td>
-                      <td className="border px-4 py-3 text-sm">{formatDate(req.createdAt)}</td>
-                      <td className="border px-4 py-3 text-sm">
-                        {req.approvedDocument ? (
-                          <a
-                            href={verificationApi.getAttachmentUrl(req.id, req.approvedDocument.id)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-green-600 underline hover:text-green-800 font-medium text-xs"
-                            title={`Download: ${req.approvedDocument.name}`}
-                          >
-                            ✓ Confirmation
-                          </a>
-                        ) : req.rejectionDocument ? (
-                          <a
-                            href={verificationApi.getAttachmentUrl(req.id, req.rejectionDocument.id)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-red-600 underline hover:text-red-800 font-medium text-xs"
-                            title={`Download: ${req.rejectionDocument.name}`}
-                          >
-                            ✗ Rejection
-                          </a>
-                        ) : (
-                          <span className="text-gray-400 text-xs">Pending</span>
-                        )}
-                      </td>
-                      <td className="border px-4 py-3 text-sm">
-                        <button
-                          onClick={() => handleDownloadInvoice(req.id)}
-                          className="bg-blue-500 text-white px-3 py-1 rounded text-xs hover:bg-blue-600"
+                {userRequests.map((req, index) => (
+                  <tr key={req.id}>
+                    <td>{String(index + 1).padStart(3, "0")}</td>
+                    <td className="font-medium">{req.firstName} {req.lastName}</td>
+                    <td>{req.studentNumber}</td>
+                    <td>{req.yearOfPassing}</td>
+                    <td>{req.programmeName}</td>
+                    <td>{req.stream}</td>
+                    <td>{req.semester}</td>
+                    <td><StatusBadge status={req.status} /></td>
+                    <td>{formatDate(req.createdAt)}</td>
+                    <td>
+                      {req.approvedDocument ? (
+                        <a
+                          href={verificationApi.getAttachmentUrl(req.id, req.approvedDocument.id)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-success underline hover:opacity-80 font-medium text-xs"
                         >
-                          Download
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={12} className="border px-4 py-8 text-center text-gray-500">
-                      No verification requests found. Click "Apply for Verification" to get started.
+                          Confirmation
+                        </a>
+                      ) : req.rejectionDocument ? (
+                        <a
+                          href={verificationApi.getAttachmentUrl(req.id, req.rejectionDocument.id)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-destructive underline hover:opacity-80 font-medium text-xs"
+                        >
+                          Rejection
+                        </a>
+                      ) : (
+                        <span className="text-muted-foreground text-xs">Pending</span>
+                      )}
+                    </td>
+                    <td>
+                      <button
+                        onClick={() => handleDownloadInvoice(req.id)}
+                        className="btn-primary btn-sm"
+                      >
+                        Download
+                      </button>
                     </td>
                   </tr>
-                )}
+                ))}
               </tbody>
             </table>
           </div>

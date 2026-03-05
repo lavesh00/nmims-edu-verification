@@ -6,6 +6,10 @@ import { adminApi } from "@/api/admin";
 import { useAuth } from "@/context/AuthContext";
 import PortalHeader from "@/components/PortalHeader";
 import PortalFooter from "@/components/PortalFooter";
+import StatusBadge from "@/components/StatusBadge";
+import { TableSkeleton } from "@/components/LoadingSkeleton";
+import EmptyState from "@/components/EmptyState";
+import { formatDate as sharedFormatDate } from "@/lib/statusUtils";
 
 type TabType = "verifications" | "agencies" | "admins" | "users";
 
@@ -85,33 +89,7 @@ const AdminDashboardPage = () => {
     navigate("/");
   };
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "COMPLETED": return "bg-green-100 text-green-800";
-      case "REJECTED":
-      case "PAYMENT_REJECTED": return "bg-red-100 text-red-800";
-      case "PAYMENT_APPROVED": return "bg-indigo-100 text-indigo-800";
-      case "IN_PROCESS": return "bg-yellow-100 text-yellow-800";
-      case "PENDING_PAYMENT_APPROVAL": return "bg-orange-100 text-orange-800";
-      default: return "bg-blue-100 text-blue-800";
-    }
-  };
-
-  const getStatusDisplay = (status: string) => {
-    switch (status) {
-      case "PENDING_PAYMENT_APPROVAL": return "Awaiting Payment";
-      case "PAYMENT_APPROVED": return "Payment Approved";
-      case "PAYMENT_REJECTED": return "Rejected";
-      case "IN_PROCESS": return "In Review";
-      case "COMPLETED": return "Completed";
-      default: return status || "Pending";
-    }
-  };
-
-  const formatDate = (dateString: string) => {
-    if (!dateString) return "-";
-    return new Date(dateString).toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" });
-  };
+  const formatDate = sharedFormatDate;
 
   // Verification request actions
   const approvePayment = async (id: string) => {
@@ -206,12 +184,12 @@ const AdminDashboardPage = () => {
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
-              className={`px-4 py-2 text-sm font-medium rounded ${activeTab === tab ? "bg-blue-500 text-white" : "bg-gray-200 text-gray-700 hover:bg-gray-300"}`}
+              className={`px-4 py-2 text-sm font-medium rounded-sm ${activeTab === tab ? "btn-primary" : "btn-secondary"}`}
             >
               {tab === "verifications" ? "Verification Requests" : tab === "agencies" ? "Agency Management" : tab === "admins" ? "Admin Management" : "User Management"}
             </button>
           ))}
-          <button onClick={() => navigate("/admin/reports")} className="px-4 py-2 text-sm font-medium rounded bg-gray-200 text-gray-700 hover:bg-gray-300 ml-auto">
+          <button onClick={() => navigate("/admin/reports")} className="btn-secondary ml-auto">
             Reports
           </button>
         </div>
@@ -221,35 +199,35 @@ const AdminDashboardPage = () => {
           <>
             {paymentPendingRequests.length > 0 && (
               <div className="mb-12">
-                <div className="bg-orange-50 border-l-4 border-orange-400 p-4 mb-4">
-                  <h2 className="text-xl font-bold text-orange-900 mb-1">Payment Approval Queue</h2>
-                  <p className="text-sm text-orange-700">{paymentPendingRequests.length} requests pending</p>
+                <div className="note-box mb-4">
+                  <h2 className="text-xl font-bold mb-1">Payment Approval Queue</h2>
+                  <p className="text-sm text-muted-foreground">{paymentPendingRequests.length} requests pending</p>
                 </div>
-                <div className="overflow-x-auto border rounded-lg bg-white">
-                  <table className="w-full border-collapse">
+                <div className="table-wrapper">
+                  <table className="portal-table">
                     <thead>
-                      <tr className="bg-orange-100">
-                        <th className="border px-4 py-2 text-left text-sm font-semibold">SR.</th>
-                        <th className="border px-4 py-2 text-left text-sm font-semibold">Name</th>
-                        <th className="border px-4 py-2 text-left text-sm font-semibold">Student No.</th>
-                        <th className="border px-4 py-2 text-left text-sm font-semibold">Amount</th>
-                        <th className="border px-4 py-2 text-left text-sm font-semibold">Type</th>
-                        <th className="border px-4 py-2 text-left text-sm font-semibold">Date</th>
-                        <th className="border px-4 py-2 text-left text-sm font-semibold">Action</th>
+                      <tr>
+                        <th>SR.</th>
+                        <th>Name</th>
+                        <th>Student No.</th>
+                        <th>Amount</th>
+                        <th>Type</th>
+                        <th>Date</th>
+                        <th>Action</th>
                       </tr>
                     </thead>
                     <tbody>
                       {paymentPendingRequests.map((req, i) => (
-                        <tr key={req.id} className="border-b hover:bg-orange-50">
-                          <td className="border px-4 py-3 text-sm">{i + 1}</td>
-                          <td className="border px-4 py-3 text-sm">{req.firstName} {req.lastName}</td>
-                          <td className="border px-4 py-3 text-sm">{req.studentNumber}</td>
-                          <td className="border px-4 py-3 text-sm font-bold text-green-700">Rs. {req.amountPayable}/-</td>
-                          <td className="border px-4 py-3 text-sm"><span className="bg-blue-100 text-blue-800 px-2 py-1 rounded text-xs">{req.requestType}</span></td>
-                          <td className="border px-4 py-3 text-sm">{formatDate(req.createdAt)}</td>
-                          <td className="border px-4 py-3 text-sm space-x-2">
-                            <button onClick={() => approvePayment(req.id)} className="bg-green-500 text-white px-3 py-1 rounded text-xs hover:bg-green-600">Approve</button>
-                            <button onClick={() => rejectPayment(req.id)} className="bg-red-500 text-white px-3 py-1 rounded text-xs hover:bg-red-600">Reject</button>
+                        <tr key={req.id}>
+                          <td>{i + 1}</td>
+                          <td>{req.firstName} {req.lastName}</td>
+                          <td>{req.studentNumber}</td>
+                          <td className="font-bold text-success">Rs. {req.amountPayable}/-</td>
+                          <td><span className="status-inprocess">{req.requestType}</span></td>
+                          <td>{formatDate(req.createdAt)}</td>
+                          <td className="space-x-2">
+                            <button onClick={() => approvePayment(req.id)} className="btn-success btn-sm">Approve</button>
+                            <button onClick={() => rejectPayment(req.id)} className="btn-destructive btn-sm">Reject</button>
                           </td>
                         </tr>
                       ))}
@@ -261,46 +239,43 @@ const AdminDashboardPage = () => {
 
             <h1 className="text-2xl font-bold mb-8">All Verification Requests</h1>
             {loading ? (
-              <div className="text-center py-12 text-gray-500">Loading...</div>
+              <TableSkeleton rows={5} cols={10} />
+            ) : verificationRequests.length === 0 ? (
+              <EmptyState title="No verification requests found" description="Requests will appear here once students apply." />
             ) : (
-              <div className="overflow-x-auto border rounded-lg">
-                <table className="w-full border-collapse">
+              <div className="table-wrapper">
+                <table className="portal-table">
                   <thead>
-                    <tr className="bg-blue-100">
-                      <th className="border px-3 py-2 text-left text-xs font-semibold">SR.</th>
-                      <th className="border px-3 py-2 text-left text-xs font-semibold">Date</th>
-                      <th className="border px-3 py-2 text-left text-xs font-semibold">Name</th>
-                      <th className="border px-3 py-2 text-left text-xs font-semibold">SAP No.</th>
-                      <th className="border px-3 py-2 text-left text-xs font-semibold">School</th>
-                      <th className="border px-3 py-2 text-left text-xs font-semibold">Programme</th>
-                      <th className="border px-3 py-2 text-left text-xs font-semibold">Year</th>
-                      <th className="border px-3 py-2 text-left text-xs font-semibold">Amount</th>
-                      <th className="border px-3 py-2 text-left text-xs font-semibold">Status</th>
-                      <th className="border px-3 py-2 text-left text-xs font-semibold">Action</th>
+                    <tr>
+                      <th>SR.</th>
+                      <th>Date</th>
+                      <th>Name</th>
+                      <th>SAP No.</th>
+                      <th>School</th>
+                      <th>Programme</th>
+                      <th>Year</th>
+                      <th>Amount</th>
+                      <th>Status</th>
+                      <th>Action</th>
                     </tr>
                   </thead>
                   <tbody>
                     {verificationRequests.map((req, i) => (
-                      <tr key={req.id} className="border-b hover:bg-gray-50">
-                        <td className="border px-3 py-2 text-sm">{i + 1}</td>
-                        <td className="border px-3 py-2 text-sm">{formatDate(req.createdAt)}</td>
-                        <td className="border px-3 py-2 text-sm">{req.firstName} {req.lastName}</td>
-                        <td className="border px-3 py-2 text-sm">{req.studentNumber}</td>
-                        <td className="border px-3 py-2 text-sm">{req.schoolName || "-"}</td>
-                        <td className="border px-3 py-2 text-sm">{req.programmeName || "-"}</td>
-                        <td className="border px-3 py-2 text-sm">{req.yearOfPassing || "-"}</td>
-                        <td className="border px-3 py-2 text-sm">Rs. {req.amountPayable ?? 0}/-</td>
-                        <td className="border px-3 py-2 text-sm">
-                          <span className={`px-2 py-1 rounded text-xs font-medium ${getStatusBadge(req.status)}`}>{getStatusDisplay(req.status)}</span>
-                        </td>
-                        <td className="border px-3 py-2 text-sm">
-                          <button onClick={() => navigate(`/admin/verification/${req.id}`)} className="bg-blue-500 text-white px-3 py-1 rounded text-xs hover:bg-blue-600">View/Process</button>
+                      <tr key={req.id}>
+                        <td>{i + 1}</td>
+                        <td>{formatDate(req.createdAt)}</td>
+                        <td className="font-medium">{req.firstName} {req.lastName}</td>
+                        <td>{req.studentNumber}</td>
+                        <td>{req.schoolName || "-"}</td>
+                        <td>{req.programmeName || "-"}</td>
+                        <td>{req.yearOfPassing || "-"}</td>
+                        <td>Rs. {req.amountPayable ?? 0}/-</td>
+                        <td><StatusBadge status={req.status} /></td>
+                        <td>
+                          <button onClick={() => navigate(`/admin/verification/${req.id}`)} className="btn-primary btn-sm">View/Process</button>
                         </td>
                       </tr>
                     ))}
-                    {verificationRequests.length === 0 && (
-                      <tr><td colSpan={10} className="border px-4 py-8 text-center text-gray-500">No verification requests found</td></tr>
-                    )}
                   </tbody>
                 </table>
               </div>
@@ -313,19 +288,19 @@ const AdminDashboardPage = () => {
           <>
             <h1 className="text-2xl font-bold mb-8">Agency Management</h1>
             {agenciesLoading ? (
-              <div className="text-center py-12 text-gray-500">Loading agencies...</div>
+              <TableSkeleton rows={5} cols={7} />
             ) : (
-              <div className="overflow-x-auto border rounded-lg">
-                <table className="w-full border-collapse">
+              <div className="table-wrapper">
+                <table className="portal-table">
                   <thead>
-                    <tr className="bg-blue-100">
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">SR.</th>
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">Legal Name</th>
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">Type</th>
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">Contact</th>
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">Email</th>
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">Status</th>
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">Action</th>
+                    <tr>
+                      <th>SR.</th>
+                      <th>Legal Name</th>
+                      <th>Type</th>
+                      <th>Contact</th>
+                      <th>Email</th>
+                      <th>Status</th>
+                      <th>Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -335,34 +310,34 @@ const AdminDashboardPage = () => {
                       const isApproved = status === "Approved";
                       const isRejected = status === "Rejected";
                       return (
-                        <tr key={a.id} className="border-b hover:bg-gray-50">
-                          <td className="border px-4 py-3 text-sm">{i + 1}</td>
-                          <td className="border px-4 py-3 text-sm font-medium">{a.legalName || a.legal_name}</td>
-                          <td className="border px-4 py-3 text-sm">{a.agencyType || a.agency_type || "-"}</td>
-                          <td className="border px-4 py-3 text-sm">{a.contactFirstName || a.contact_first_name} {a.contactLastName || a.contact_last_name}</td>
-                          <td className="border px-4 py-3 text-sm">{a.contactEmail || a.contact_email}</td>
-                          <td className="border px-4 py-3 text-sm">
-                            <span className={`px-2 py-1 rounded text-xs font-medium ${isApproved ? "bg-green-100 text-green-800" : isRejected ? "bg-red-100 text-red-800" : "bg-yellow-100 text-yellow-800"}`}>
+                        <tr key={a.id}>
+                          <td>{i + 1}</td>
+                          <td className="font-medium">{a.legalName || a.legal_name}</td>
+                          <td>{a.agencyType || a.agency_type || "-"}</td>
+                          <td>{a.contactFirstName || a.contact_first_name} {a.contactLastName || a.contact_last_name}</td>
+                          <td>{a.contactEmail || a.contact_email}</td>
+                          <td>
+                            <span className={isApproved ? "status-completed" : isRejected ? "status-rejected" : "status-pending"}>
                               {status}
                             </span>
                           </td>
-                          <td className="border px-4 py-3 text-sm space-x-1">
+                          <td className="space-x-1">
                             {isPending && (
                               <>
-                                <button onClick={() => handleApproveAgency(a.id)} className="bg-green-500 text-white px-2 py-1 rounded text-xs hover:bg-green-600">Approve</button>
+                                <button onClick={() => handleApproveAgency(a.id)} className="btn-success btn-sm">Approve</button>
                                 <AlertDialog>
                                   <AlertDialogTrigger asChild>
-                                    <button className="bg-red-500 text-white px-2 py-1 rounded text-xs hover:bg-red-600">Reject</button>
+                                    <button className="btn-destructive btn-sm">Reject</button>
                                   </AlertDialogTrigger>
                                   <AlertDialogContent>
                                     <AlertDialogHeader>
                                       <AlertDialogTitle>Reject Agency?</AlertDialogTitle>
                                       <AlertDialogDescription>Provide a reason for rejection.</AlertDialogDescription>
                                     </AlertDialogHeader>
-                                    <textarea value={rejectRemarks} onChange={(e) => setRejectRemarks(e.target.value)} placeholder="Rejection remarks..." className="w-full border rounded px-3 py-2 text-sm mb-3" rows={3} />
+                                    <textarea value={rejectRemarks} onChange={(e) => setRejectRemarks(e.target.value)} placeholder="Rejection remarks..." className="form-textarea mb-3" rows={3} />
                                     <div className="flex gap-3">
                                       <AlertDialogCancel onClick={() => setRejectRemarks("")}>Cancel</AlertDialogCancel>
-                                      <AlertDialogAction onClick={() => handleRejectAgency(a.id)} className="bg-red-500 hover:bg-red-600 text-white">Reject</AlertDialogAction>
+                                      <AlertDialogAction onClick={() => handleRejectAgency(a.id)} className="btn-destructive">Reject</AlertDialogAction>
                                     </div>
                                   </AlertDialogContent>
                                 </AlertDialog>
@@ -370,7 +345,7 @@ const AdminDashboardPage = () => {
                             )}
                             <AlertDialog>
                               <AlertDialogTrigger asChild>
-                                <button className="bg-gray-500 text-white px-2 py-1 rounded text-xs hover:bg-gray-600">Delete</button>
+                                <button className="btn-secondary btn-sm">Delete</button>
                               </AlertDialogTrigger>
                               <AlertDialogContent>
                                 <AlertDialogHeader>
@@ -379,7 +354,7 @@ const AdminDashboardPage = () => {
                                 </AlertDialogHeader>
                                 <div className="flex gap-3">
                                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                  <AlertDialogAction onClick={() => handleDeleteAgency(a.id)} className="bg-red-500 hover:bg-red-600 text-white">Delete</AlertDialogAction>
+                                  <AlertDialogAction onClick={() => handleDeleteAgency(a.id)} className="btn-destructive">Delete</AlertDialogAction>
                                 </div>
                               </AlertDialogContent>
                             </AlertDialog>
@@ -388,7 +363,7 @@ const AdminDashboardPage = () => {
                       );
                     })}
                     {agencies.length === 0 && (
-                      <tr><td colSpan={7} className="border px-4 py-8 text-center text-gray-500">No agencies found</td></tr>
+                      <tr><td colSpan={7} className="text-center py-8 text-muted-foreground">No agencies found</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -403,7 +378,7 @@ const AdminDashboardPage = () => {
             <div className="flex items-center justify-between mb-8">
               <h1 className="text-2xl font-bold">Admin Management</h1>
               {isSuperAdmin && (
-                <button onClick={() => setShowCreateAdmin(!showCreateAdmin)} className="bg-blue-500 text-white px-4 py-2 rounded text-sm hover:bg-blue-600">
+                <button onClick={() => setShowCreateAdmin(!showCreateAdmin)} className="btn-primary">
                   {showCreateAdmin ? "Cancel" : "Create New Admin"}
                 </button>
               )}
@@ -411,72 +386,72 @@ const AdminDashboardPage = () => {
 
             {/* Create Admin Form */}
             {showCreateAdmin && (
-              <div className="border rounded-lg p-6 mb-6 bg-gray-50">
+              <div className="form-section">
                 <h3 className="font-semibold mb-4">Create New Admin</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm mb-1">Username *</label>
-                    <input type="text" value={newAdmin.username} onChange={(e) => setNewAdmin({ ...newAdmin, username: e.target.value })} className="w-full border rounded px-3 py-2 text-sm" />
+                    <label className="form-label">Username *</label>
+                    <input type="text" value={newAdmin.username} onChange={(e) => setNewAdmin({ ...newAdmin, username: e.target.value })} className="form-input" />
                   </div>
                   <div>
-                    <label className="block text-sm mb-1">Password *</label>
-                    <input type="password" value={newAdmin.password} onChange={(e) => setNewAdmin({ ...newAdmin, password: e.target.value })} className="w-full border rounded px-3 py-2 text-sm" />
+                    <label className="form-label">Password *</label>
+                    <input type="password" value={newAdmin.password} onChange={(e) => setNewAdmin({ ...newAdmin, password: e.target.value })} className="form-input" />
                   </div>
                   <div>
-                    <label className="block text-sm mb-1">Full Name *</label>
-                    <input type="text" value={newAdmin.full_name} onChange={(e) => setNewAdmin({ ...newAdmin, full_name: e.target.value })} className="w-full border rounded px-3 py-2 text-sm" />
+                    <label className="form-label">Full Name *</label>
+                    <input type="text" value={newAdmin.full_name} onChange={(e) => setNewAdmin({ ...newAdmin, full_name: e.target.value })} className="form-input" />
                   </div>
                   <div>
-                    <label className="block text-sm mb-1">Email</label>
-                    <input type="email" value={newAdmin.email} onChange={(e) => setNewAdmin({ ...newAdmin, email: e.target.value })} className="w-full border rounded px-3 py-2 text-sm" />
+                    <label className="form-label">Email</label>
+                    <input type="email" value={newAdmin.email} onChange={(e) => setNewAdmin({ ...newAdmin, email: e.target.value })} className="form-input" />
                   </div>
                   <div>
-                    <label className="block text-sm mb-1">Role</label>
-                    <select value={newAdmin.role} onChange={(e) => setNewAdmin({ ...newAdmin, role: e.target.value })} className="w-full border rounded px-3 py-2 text-sm">
+                    <label className="form-label">Role</label>
+                    <select value={newAdmin.role} onChange={(e) => setNewAdmin({ ...newAdmin, role: e.target.value })} className="form-select">
                       <option value="admin">Admin</option>
                       <option value="super_admin">Super Admin</option>
                     </select>
                   </div>
                 </div>
-                <button onClick={handleCreateAdmin} className="mt-4 bg-green-500 text-white px-6 py-2 rounded text-sm hover:bg-green-600">Create Admin</button>
+                <button onClick={handleCreateAdmin} className="mt-4 btn-success">Create Admin</button>
               </div>
             )}
 
             {adminsLoading ? (
-              <div className="text-center py-12 text-gray-500">Loading admins...</div>
+              <TableSkeleton rows={5} cols={7} />
             ) : (
-              <div className="overflow-x-auto border rounded-lg">
-                <table className="w-full border-collapse">
+              <div className="table-wrapper">
+                <table className="portal-table">
                   <thead>
-                    <tr className="bg-blue-100">
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">SR.</th>
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">Username</th>
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">Full Name</th>
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">Email</th>
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">Role</th>
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">Created</th>
-                      {isSuperAdmin && <th className="border px-4 py-2 text-left text-sm font-semibold">Action</th>}
+                    <tr>
+                      <th>SR.</th>
+                      <th>Username</th>
+                      <th>Full Name</th>
+                      <th>Email</th>
+                      <th>Role</th>
+                      <th>Created</th>
+                      {isSuperAdmin && <th>Action</th>}
                     </tr>
                   </thead>
                   <tbody>
                     {admins.map((a, i) => (
-                      <tr key={a.id} className="border-b hover:bg-gray-50">
-                        <td className="border px-4 py-3 text-sm">{i + 1}</td>
-                        <td className="border px-4 py-3 text-sm font-medium">{a.username}</td>
-                        <td className="border px-4 py-3 text-sm">{a.fullName}</td>
-                        <td className="border px-4 py-3 text-sm">{a.email || "-"}</td>
-                        <td className="border px-4 py-3 text-sm">
-                          <span className={`px-2 py-1 rounded text-xs font-medium ${a.role === "super_admin" ? "bg-purple-100 text-purple-800" : "bg-blue-100 text-blue-800"}`}>
+                      <tr key={a.id}>
+                        <td>{i + 1}</td>
+                        <td className="font-medium">{a.username}</td>
+                        <td>{a.fullName}</td>
+                        <td>{a.email || "-"}</td>
+                        <td>
+                          <span className={a.role === "super_admin" ? "status-inprocess" : "status-completed"}>
                             {a.role === "super_admin" ? "Super Admin" : "Admin"}
                           </span>
                         </td>
-                        <td className="border px-4 py-3 text-sm">{formatDate(a.createdAt)}</td>
+                        <td>{formatDate(a.createdAt)}</td>
                         {isSuperAdmin && (
-                          <td className="border px-4 py-3 text-sm">
+                          <td>
                             {a.id !== user?.id && (
                               <AlertDialog>
                                 <AlertDialogTrigger asChild>
-                                  <button className="bg-red-500 text-white px-2 py-1 rounded text-xs hover:bg-red-600">Delete</button>
+                                  <button className="btn-destructive btn-sm">Delete</button>
                                 </AlertDialogTrigger>
                                 <AlertDialogContent>
                                   <AlertDialogHeader>
@@ -485,7 +460,7 @@ const AdminDashboardPage = () => {
                                   </AlertDialogHeader>
                                   <div className="flex gap-3">
                                     <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                    <AlertDialogAction onClick={() => handleDeleteAdmin(a.id)} className="bg-red-500 hover:bg-red-600 text-white">Delete</AlertDialogAction>
+                                    <AlertDialogAction onClick={() => handleDeleteAdmin(a.id)} className="btn-destructive">Delete</AlertDialogAction>
                                   </div>
                                 </AlertDialogContent>
                               </AlertDialog>
@@ -495,7 +470,7 @@ const AdminDashboardPage = () => {
                       </tr>
                     ))}
                     {admins.length === 0 && (
-                      <tr><td colSpan={isSuperAdmin ? 7 : 6} className="border px-4 py-8 text-center text-gray-500">No admin users found</td></tr>
+                      <tr><td colSpan={isSuperAdmin ? 7 : 6} className="text-center py-8 text-muted-foreground">No admin users found</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -509,34 +484,34 @@ const AdminDashboardPage = () => {
           <>
             <h1 className="text-2xl font-bold mb-8">User Management</h1>
             {usersLoading ? (
-              <div className="text-center py-12 text-gray-500">Loading users...</div>
+              <TableSkeleton rows={5} cols={7} />
             ) : (
-              <div className="overflow-x-auto border rounded-lg">
-                <table className="w-full border-collapse">
+              <div className="table-wrapper">
+                <table className="portal-table">
                   <thead>
-                    <tr className="bg-blue-100">
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">SR.</th>
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">Name</th>
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">Email</th>
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">Phone</th>
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">Type</th>
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">Created</th>
-                      <th className="border px-4 py-2 text-left text-sm font-semibold">Action</th>
+                    <tr>
+                      <th>SR.</th>
+                      <th>Name</th>
+                      <th>Email</th>
+                      <th>Phone</th>
+                      <th>Type</th>
+                      <th>Created</th>
+                      <th>Action</th>
                     </tr>
                   </thead>
                   <tbody>
                     {users.map((u, i) => (
-                      <tr key={u.id} className="border-b hover:bg-gray-50">
-                        <td className="border px-4 py-3 text-sm">{i + 1}</td>
-                        <td className="border px-4 py-3 text-sm font-medium">{u.firstName} {u.lastName}</td>
-                        <td className="border px-4 py-3 text-sm">{u.email}</td>
-                        <td className="border px-4 py-3 text-sm">{u.phone || "-"}</td>
-                        <td className="border px-4 py-3 text-sm">{u.userType}</td>
-                        <td className="border px-4 py-3 text-sm">{formatDate(u.createdAt)}</td>
-                        <td className="border px-4 py-3 text-sm">
+                      <tr key={u.id}>
+                        <td>{i + 1}</td>
+                        <td className="font-medium">{u.firstName} {u.lastName}</td>
+                        <td>{u.email}</td>
+                        <td>{u.phone || "-"}</td>
+                        <td>{u.userType}</td>
+                        <td>{formatDate(u.createdAt)}</td>
+                        <td>
                           <AlertDialog>
                             <AlertDialogTrigger asChild>
-                              <button className="bg-red-500 text-white px-2 py-1 rounded text-xs hover:bg-red-600">Delete</button>
+                              <button className="btn-destructive btn-sm">Delete</button>
                             </AlertDialogTrigger>
                             <AlertDialogContent>
                               <AlertDialogHeader>
@@ -545,7 +520,7 @@ const AdminDashboardPage = () => {
                               </AlertDialogHeader>
                               <div className="flex gap-3">
                                 <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                <AlertDialogAction onClick={() => handleDeleteUser(u.id)} className="bg-red-500 hover:bg-red-600 text-white">Delete</AlertDialogAction>
+                                <AlertDialogAction onClick={() => handleDeleteUser(u.id)} className="btn-destructive">Delete</AlertDialogAction>
                               </div>
                             </AlertDialogContent>
                           </AlertDialog>
@@ -553,7 +528,7 @@ const AdminDashboardPage = () => {
                       </tr>
                     ))}
                     {users.length === 0 && (
-                      <tr><td colSpan={7} className="border px-4 py-8 text-center text-gray-500">No users found</td></tr>
+                      <tr><td colSpan={7} className="text-center py-8 text-muted-foreground">No users found</td></tr>
                     )}
                   </tbody>
                 </table>

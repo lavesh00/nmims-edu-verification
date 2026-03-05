@@ -8,56 +8,51 @@ interface PortalHeaderProps {
 
 const PortalHeader = ({ showLogout, userType, onLogout }: PortalHeaderProps) => {
   return (
-    <header className="w-full border-b border-border bg-white">
-      {/* TOP UNIVERSITY BAR */}
-      <div className="max-w-7xl mx-auto px-6 py-3 flex items-center justify-between">
-        {/* LEFT: LOGO + TITLE */}
-        <div className="flex items-center gap-4">
-          {/* NMIMS LOGO */}
-          <img
-            src="/nmims-logo.jpeg"
-            alt="NMIMS University"
-            className="h-14 w-auto"
-          />
-
-          {/* TITLE */}
-          <div>
-            <h1 className="text-lg font-bold text-foreground">
-              SVKM’s NMIMS
-            </h1>
-            <p className="text-sm text-muted-foreground">
-              Deemed-to-be University
-            </p>
+    <header className="w-full">
+      {/* TOP BAR — dark like nmims.edu */}
+      <div className="portal-header">
+        <div className="max-w-7xl mx-auto px-6 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <img
+              src="/nmims-logo.jpeg"
+              alt="NMIMS University"
+              className="h-14 w-auto brightness-0 invert"
+            />
+            <div>
+              <h1 className="text-lg font-bold text-white">
+                SVKM's NMIMS
+              </h1>
+              <p className="text-sm text-gray-300">
+                Deemed-to-be University
+              </p>
+            </div>
           </div>
-        </div>
 
-        {/* RIGHT: USER INFO + ACTIONS */}
-        <div className="flex items-center gap-4">
-          {userType && (
-            <span className="text-xs font-medium bg-muted px-3 py-1 rounded">
-              {userType}
-            </span>
-          )}
-
-          <Link
-            to="/"
-            className="text-sm text-primary hover:underline"
-          >
-            Home
-          </Link>
-
-          {showLogout && (
-            <button
-              onClick={onLogout}
-              className="text-sm text-destructive hover:underline"
+          <div className="flex items-center gap-4">
+            {userType && (
+              <span className="text-xs font-medium bg-white/10 text-white px-3 py-1 rounded">
+                {userType}
+              </span>
+            )}
+            <Link
+              to="/"
+              className="text-sm text-gray-200 hover:text-white transition-colors"
             >
-              Logout
-            </button>
-          )}
+              Home
+            </Link>
+            {showLogout && (
+              <button
+                onClick={onLogout}
+                className="text-sm text-red-300 hover:text-red-100 transition-colors"
+              >
+                Logout
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* SECONDARY BAR (PORTAL NAME) */}
+      {/* SECONDARY BAR — NMIMS red */}
       <div className="bg-primary text-primary-foreground">
         <div className="max-w-7xl mx-auto px-6 py-2">
           <p className="text-sm font-medium text-center">
