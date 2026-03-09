@@ -13,6 +13,13 @@ const VerificationSuccessPage = () => {
     const te = sessionStorage.getItem("trackingEmail") || "";
     setTrackingNumber(tn);
     setTrackingEmail(te);
+
+    // Clean up sessionStorage on unmount so this page can't be revisited
+    return () => {
+      sessionStorage.removeItem("trackingNumber");
+      sessionStorage.removeItem("trackingEmail");
+      sessionStorage.removeItem("verificationRequestId");
+    };
   }, []);
 
   return (
@@ -33,7 +40,8 @@ const VerificationSuccessPage = () => {
             <p className="text-sm text-primary mb-2">Your Tracking Number</p>
             <p className="text-3xl font-bold text-foreground tracking-wider mb-3">{trackingNumber}</p>
             <p className="text-sm text-muted-foreground">
-              Save this number! You can use it with your email <strong>{trackingEmail}</strong> to track your application status on the home page.
+              A tracking link has been sent to <strong>{trackingEmail}</strong>.
+              Use that email to track your application status anytime.
             </p>
           </div>
         )}
@@ -47,6 +55,13 @@ const VerificationSuccessPage = () => {
             <li>The Examination Department will verify your educational credentials.</li>
             <li>You will receive the verification report at your email once completed.</li>
           </ol>
+        </div>
+
+        <div className="note-box mb-6">
+          <p className="text-sm text-muted-foreground">
+            Please check your email (<strong>{trackingEmail}</strong>) for the tracking link.
+            If you don't see it, check your spam folder.
+          </p>
         </div>
 
         <div className="flex justify-center gap-4">

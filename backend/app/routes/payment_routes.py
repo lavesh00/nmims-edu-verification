@@ -1,12 +1,38 @@
 """Payment routes."""
 import uuid
+import logging
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from app.database import get_db, execute_query
 from app.auth import get_current_user_or_agency
 from app.models.schemas import PaymentInitiate, PaymentCallback
+from app.services.email_service import send_tracking_email
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/payments", tags=["payments"])
+
+
+def _send_tracking_email_if_success(data_status: str, verification_id: str, amount: float, conn):
+    """Send tracking email after successful payment. Best-effort — never blocks the response."""
+    if data_status != "completed":
+        return
+    try:
+        req = execute_query(
+            conn,
+            "SELECT first_name, last_name, receiver_email, tracking_number FROM verification_requests WHERE id = %s",
+            (verification_id,),
+            fetch_one=True,
+        )
+        if req and req.get("receiver_email") and req.get("tracking_number"):
+            send_tracking_email(
+                to_email=req["receiver_email"],
+                student_name=f"{req['first_name']} {req['last_name']}",
+                tracking_number=req["tracking_number"],
+                amount_paid=amount,
+            )
+    except Exception as e:
+        logger.warning(f"Could not send tracking email for {verification_id}: {e}")
 
 
 @router.post("/initiate")
@@ -123,6 +149,9 @@ def payment_callback(data: PaymentCallback, current_user=Depends(get_current_use
     )
     conn.commit()
 
+    # Send tracking email (best-effort, non-blocking)
+    _send_tracking_email_if_success(data.status, data.verification_id, float(payment["amount"]), conn)
+
     return {
         "id": str(payment["id"]),
         "verificationId": data.verification_id,
@@ -176,6 +205,9 @@ def payment_callback_public(data: PaymentCallback, conn=Depends(get_db)):
         (new_status, new_app_status, now, data.verification_id),
     )
     conn.commit()
+
+    # Send tracking email (best-effort, non-blocking)
+    _send_tracking_email_if_success(data.status, data.verification_id, float(payment["amount"]), conn)
 
     return {
         "id": str(payment["id"]),

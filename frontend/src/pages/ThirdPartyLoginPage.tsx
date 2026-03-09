@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { toast } from "@/hooks/use-toast";
 import { useAuth } from "@/context/AuthContext";
@@ -7,10 +7,20 @@ import PortalFooter from "@/components/PortalFooter";
 
 const ThirdPartyLoginPage = () => {
   const navigate = useNavigate();
-  const { agencyLogin } = useAuth();
+  const { agencyLogin, user, isAuthenticated, isLoading } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+
+  // Redirect if already logged in — prevents back-button access to login page
+  useEffect(() => {
+    if (isLoading) return;
+    if (isAuthenticated && user) {
+      if (user.userType === "agency") navigate("/third-party/dashboard", { replace: true });
+      else if (user.userType === "admin") navigate("/admin/dashboard", { replace: true });
+      else navigate("/", { replace: true });
+    }
+  }, [isAuthenticated, user, isLoading, navigate]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();

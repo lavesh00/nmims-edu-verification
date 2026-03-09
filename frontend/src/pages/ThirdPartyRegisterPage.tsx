@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { toast } from "@/hooks/use-toast";
 import { useAuth } from "@/context/AuthContext";
@@ -29,8 +29,18 @@ const countries = [
 
 const ThirdPartyRegisterPage = () => {
   const navigate = useNavigate();
-  const { agencyRegister } = useAuth();
+  const { agencyRegister, user, isAuthenticated, isLoading: authLoading } = useAuth();
   const [loading, setLoading] = useState(false);
+
+  // Redirect if already logged in
+  useEffect(() => {
+    if (authLoading) return;
+    if (isAuthenticated && user) {
+      if (user.userType === "agency") navigate("/third-party/dashboard", { replace: true });
+      else if (user.userType === "admin") navigate("/admin/dashboard", { replace: true });
+      else navigate("/", { replace: true });
+    }
+  }, [isAuthenticated, user, authLoading, navigate]);
 
   const [formData, setFormData] = useState({
     legalName: "",

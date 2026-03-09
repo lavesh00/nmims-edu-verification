@@ -6,7 +6,9 @@ from email.mime.multipart import MIMEMultipart
 from app.config import (
     SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD,
     SMTP_FROM_NAME, SMTP_FROM_EMAIL, SMTP_ENABLED,
+    FRONTEND_URL,
 )
+from urllib.parse import urlencode
 
 logger = logging.getLogger(__name__)
 
@@ -50,13 +52,31 @@ def _log_email(to_email: str, subject: str, body: str):
     print(f"{'='*60}\n")
 
 
-def send_rejection_email(to_email: str, student_name: str, reason: str, resubmit_link: str = ""):
-    """Send rejection notification email."""
+def send_rejection_email(to_email: str, student_name: str, reason: str, resubmit_link: str = "", tracking_number: str = ""):
+    """Send rejection notification email with resubmit link."""
     subject = "NMIMS Verification - Application Rejected"
-    resubmit_html = f'<p>You may resubmit your application at: <a href="{resubmit_link}">{resubmit_link}</a></p>' if resubmit_link else ""
+
+    # Build a resubmit link that pre-fills tracking info (no new payment needed)
+    resubmit_html = ""
+    if tracking_number and to_email:
+        query = urlencode({"tracking": tracking_number, "email": to_email})
+        resubmit_url = f"{FRONTEND_URL}/resubmit?{query}"
+        resubmit_html = f"""
+        <p>You can update your application and resubmit <strong>without paying again</strong>:</p>
+        <div style="text-align: center; margin: 20px 0;">
+            <a href="{resubmit_url}"
+               style="background: #CF0015; color: #fff; padding: 12px 32px; text-decoration: none;
+                      border-radius: 6px; font-weight: bold; display: inline-block;">
+                Update &amp; Resubmit Application
+            </a>
+        </div>
+        """
+    elif resubmit_link:
+        resubmit_html = f'<p>You may resubmit your application at: <a href="{resubmit_link}">{resubmit_link}</a></p>'
+
     html = f"""
     <html><body style="font-family: Arial, sans-serif; margin: 20px;">
-    <h2 style="color: #8B0000;">SVKM's NMIMS - Education Verification</h2>
+    <h2 style="color: #CF0015;">SVKM's NMIMS - Education Verification</h2>
     <p>Dear {student_name},</p>
     <p>We regret to inform you that your education verification application has been <strong style="color: red;">rejected</strong>.</p>
     <div style="background: #fff3f3; border-left: 4px solid #f44336; padding: 12px; margin: 16px 0;">
@@ -64,26 +84,46 @@ def send_rejection_email(to_email: str, student_name: str, reason: str, resubmit
     </div>
     {resubmit_html}
     <p>If you have questions, please contact the Examination Department.</p>
-    <p>Regards,<br>NMIMS Verification Team</p>
+    <p style="font-size: 13px; color: #888; margin-top: 24px; border-top: 1px solid #eee; padding-top: 12px;">
+        Regards,<br><strong>NMIMS Verification Team</strong>
+    </p>
     </body></html>
     """
     _send_email(to_email, subject, html)
 
 
-def send_approval_email(to_email: str, student_name: str, application_id: str):
-    """Send approval notification email with verified document info."""
+def send_approval_email(to_email: str, student_name: str, application_id: str, tracking_number: str = ""):
+    """Send approval notification email with verified document info and tracking link."""
     subject = "NMIMS Verification - Application Approved"
+
+    track_link_html = ""
+    if tracking_number and to_email:
+        query = urlencode({"tracking": tracking_number, "email": to_email})
+        track_url = f"{FRONTEND_URL}/track-status?{query}"
+        track_link_html = f"""
+        <div style="text-align: center; margin: 20px 0;">
+            <a href="{track_url}"
+               style="background: #4caf50; color: #fff; padding: 12px 32px; text-decoration: none;
+                      border-radius: 6px; font-weight: bold; display: inline-block;">
+                View &amp; Download Verification Documents
+            </a>
+        </div>
+        """
+
     html = f"""
     <html><body style="font-family: Arial, sans-serif; margin: 20px;">
-    <h2 style="color: #8B0000;">SVKM's NMIMS - Education Verification</h2>
+    <h2 style="color: #CF0015;">SVKM's NMIMS - Education Verification</h2>
     <p>Dear {student_name},</p>
     <p>Your education verification application (<strong>{application_id[:8].upper()}</strong>) has been <strong style="color: green;">approved</strong>.</p>
     <div style="background: #e8f5e9; border-left: 4px solid #4caf50; padding: 12px; margin: 16px 0;">
         <strong>Status: VERIFIED</strong><br>
         Your educational credentials have been verified and confirmed as authentic by NMIMS University.
     </div>
-    <p>The verification confirmation document is available for download from the portal.</p>
-    <p>Regards,<br>NMIMS Verification Team</p>
+    <p>The verification confirmation document is available for download from the portal:</p>
+    {track_link_html}
+    <p style="font-size: 13px; color: #888; margin-top: 24px; border-top: 1px solid #eee; padding-top: 12px;">
+        Regards,<br><strong>NMIMS Verification Team</strong>
+    </p>
     </body></html>
     """
     _send_email(to_email, subject, html)
@@ -136,6 +176,60 @@ def send_payment_reminder(to_email: str, student_name: str, amount: float, link:
     <p>This is a reminder to complete your payment of <strong>Rs. {amount}/-</strong> for your education verification application.</p>
     {link_html}
     <p>Regards,<br>NMIMS Verification Team</p>
+    </body></html>
+    """
+    _send_email(to_email, subject, html)
+
+
+def send_tracking_email(to_email: str, student_name: str, tracking_number: str, amount_paid: float):
+    """Send tracking number and application link after successful payment."""
+    # Build a direct link to the track-status page with query params
+    query = urlencode({"tracking": tracking_number, "email": to_email})
+    track_url = f"{FRONTEND_URL}/track-status?{query}"
+
+    subject = f"NMIMS Verification - Payment Confirmed | Tracking #{tracking_number}"
+    html = f"""
+    <html><body style="font-family: Arial, sans-serif; margin: 20px; color: #333;">
+    <div style="max-width: 600px; margin: 0 auto;">
+        <h2 style="color: #CF0015; border-bottom: 2px solid #CF0015; padding-bottom: 10px;">
+            SVKM's NMIMS - Education Verification Portal
+        </h2>
+
+        <p>Dear {student_name},</p>
+
+        <p>Your payment of <strong>Rs. {amount_paid:.2f}/-</strong> has been received successfully.
+        Your verification application is now being processed.</p>
+
+        <div style="background: #f0f7ff; border: 2px solid #CF0015; border-radius: 8px; padding: 20px; margin: 20px 0; text-align: center;">
+            <p style="margin: 0 0 5px 0; font-size: 13px; color: #666;">Your Tracking Number</p>
+            <p style="margin: 0; font-size: 28px; font-weight: bold; letter-spacing: 3px; color: #231f20;">{tracking_number}</p>
+        </div>
+
+        <p>You can track your application status at any time using the link below:</p>
+
+        <div style="text-align: center; margin: 24px 0;">
+            <a href="{track_url}"
+               style="background: #CF0015; color: #fff; padding: 12px 32px; text-decoration: none;
+                      border-radius: 6px; font-weight: bold; display: inline-block;">
+                Track My Application
+            </a>
+        </div>
+
+        <div style="background: #f9f9f9; border-left: 4px solid #CF0015; padding: 12px; margin: 16px 0;">
+            <strong>What happens next?</strong>
+            <ol style="margin: 8px 0 0 0; padding-left: 20px; font-size: 14px; color: #555;">
+                <li>Your payment will be verified by the Accounts Department.</li>
+                <li>Once approved, your documents will be forwarded to the Examination Department.</li>
+                <li>The Examination Department will verify your educational credentials.</li>
+                <li>You will receive the verification report at this email once completed.</li>
+            </ol>
+        </div>
+
+        <p style="font-size: 13px; color: #888; margin-top: 24px; border-top: 1px solid #eee; padding-top: 12px;">
+            Please save this email for your records. If you have any questions, contact the Examination Department.<br>
+            Regards,<br><strong>NMIMS Verification Team</strong>
+        </p>
+    </div>
     </body></html>
     """
     _send_email(to_email, subject, html)

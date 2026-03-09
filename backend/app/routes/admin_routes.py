@@ -34,7 +34,7 @@ from app.models.schemas import RejectRequest, ForwardRequest, AgencyReject, Admi
 from app.services.email_service import (
     send_rejection_email, send_approval_email, send_forward_email
 )
-from app.config import UPLOAD_DIR
+from app.config import UPLOAD_DIR, FRONTEND_URL
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -235,7 +235,7 @@ def _generate_approval_pdf(request_id: str, req: dict, admin: dict, conn) -> tup
     )
     
     # Logo
-    logo_path = r"D:\NMIMS-PROJECT\nmims-edu-verification\frontend\public\nmims-logo1.jpeg"
+    logo_path = os.path.join(os.path.dirname(__file__), "../../frontend/public/nmims-logo1.jpeg")
     if os.path.exists(logo_path):
         try:
             logo = Image(logo_path, width=1.2*inch, height=1.2*inch)
@@ -379,6 +379,7 @@ def approve_verification(request_id: str, admin=Depends(get_current_admin), conn
             req.get("receiver_email") or "",
             f"{req['first_name']} {req['last_name']}",
             request_id,
+            tracking_number=req.get("tracking_number") or "",
         )
         conn.commit()
     except Exception as e:
@@ -636,12 +637,12 @@ def reject_verification(
                WHERE id = %s""",
             (data.rejection_reason, str(admin["id"]), now, now, request_id),
         )
-        # Send rejection email before commit so rollback works if email fails
+        # Send rejection email with resubmit link (no new payment needed)
         send_rejection_email(
             req.get("receiver_email") or "",
             f"{req['first_name']} {req['last_name']}",
             data.rejection_reason,
-            resubmit_link=f"{os.getenv('FRONTEND_URL', 'http://localhost:8080')}/verify-document",
+            tracking_number=req.get("tracking_number") or "",
         )
         conn.commit()
     except Exception as e:
@@ -730,6 +731,7 @@ def upload_verified_document(
         req.get("receiver_email") or "",
         f"{req['first_name']} {req['last_name']}",
         request_id,
+        tracking_number=req.get("tracking_number") or "",
     )
 
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)

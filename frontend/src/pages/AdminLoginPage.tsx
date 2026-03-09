@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { toast } from "@/hooks/use-toast";
 import { useAuth } from "@/context/AuthContext";
@@ -7,10 +7,20 @@ import PortalFooter from "@/components/PortalFooter";
 
 const AdminLoginPage = () => {
   const navigate = useNavigate();
-  const { adminLogin } = useAuth();
+  const { adminLogin, user, isAuthenticated, isLoading } = useAuth();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+
+  // Redirect if already logged in — prevents back-button access to login page
+  useEffect(() => {
+    if (isLoading) return;
+    if (isAuthenticated && user) {
+      if (user.userType === "admin") navigate("/admin/dashboard", { replace: true });
+      else if (user.userType === "agency") navigate("/third-party/dashboard", { replace: true });
+      else navigate("/", { replace: true });
+    }
+  }, [isAuthenticated, user, isLoading, navigate]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();

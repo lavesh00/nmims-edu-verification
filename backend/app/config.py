@@ -1,15 +1,31 @@
 import os
+import logging
+import secrets
 from dotenv import load_dotenv
 
 load_dotenv()
 
+logger = logging.getLogger(__name__)
+
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/nmims")
-JWT_SECRET = os.getenv("JWT_SECRET", "nmims-veriedu-secret-key-2024")
+
+# JWT — warn if using default secret (production must set JWT_SECRET in .env)
+_jwt_secret_env = os.getenv("JWT_SECRET", "")
+if not _jwt_secret_env:
+    _jwt_secret_env = "nmims-veriedu-secret-key-2024"
+    logger.warning(
+        "JWT_SECRET not set in environment — using weak default. "
+        "Set a strong JWT_SECRET in .env for production!"
+    )
+JWT_SECRET = _jwt_secret_env
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 JWT_EXPIRATION_HOURS = int(os.getenv("JWT_EXPIRATION_HOURS", "24"))
 UPLOAD_DIR = os.getenv("UPLOAD_DIR", "./uploads")
 MAX_FILE_SIZE = int(os.getenv("MAX_FILE_SIZE", "10485760"))
 CORS_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:8080,http://localhost:5173").split(",")
+
+# Frontend URL used for email links (no trailing slash)
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:8080").rstrip("/")
 
 # Email / SMTP configuration
 SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")

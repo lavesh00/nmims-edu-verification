@@ -79,6 +79,7 @@ def _build_request_out(conn, req: dict) -> dict:
 
     att_list = []
     approved_doc = None
+    approved_docs = []
     rejection_doc = None
     for a in (attachments or []):
         att = {
@@ -90,7 +91,8 @@ def _build_request_out(conn, req: dict) -> dict:
             "createdAt": str(a["created_at"]) if a["created_at"] else None,
         }
         if a["file_category"] == "approved_document":
-            approved_doc = att
+            approved_doc = att  # last one for backward compat
+            approved_docs.append(att)
         elif a["file_category"] == "rejection_document":
             rejection_doc = att
         else:
@@ -139,6 +141,7 @@ def _build_request_out(conn, req: dict) -> dict:
         "attachments": att_list,
         "payment": pay_out,
         "approvedDocument": approved_doc,
+        "approvedDocuments": approved_docs,
         "rejectionDocument": rejection_doc,
     }
 
@@ -489,3 +492,126 @@ th {{ background-color: #8B0000; color: white; }}
 
     from fastapi.responses import HTMLResponse
     return HTMLResponse(content=invoice_html, media_type="text/html")
+
+
+@router.post("/resubmit")
+def resubmit_rejected_request(
+    tracking_number: str = Form(...),
+    email: str = Form(...),
+    first_name: Optional[str] = Form(None),
+    last_name: Optional[str] = Form(None),
+    student_number: Optional[str] = Form(None),
+    school_id: Optional[int] = Form(None),
+    campus_id: Optional[int] = Form(None),
+    programme_id: Optional[int] = Form(None),
+    stream: Optional[str] = Form(None),
+    semester: Optional[str] = Form(None),
+    year_of_passing: Optional[str] = Form(None),
+    cgpa: Optional[str] = Form(None),
+    contact_number: Optional[str] = Form(None),
+    degree_certificate: Optional[UploadFile] = File(None),
+    marksheet: Optional[UploadFile] = File(None),
+    conn=Depends(get_db),
+):
+    """Resubmit a rejected verification request. No payment required.
+
+    Authenticated by tracking_number + email (same as tracking).
+    Only works if the request status is REJECTED.
+    """
+    req = execute_query(
+        conn,
+        "SELECT * FROM verification_requests WHERE tracking_number = %s AND receiver_email = %s",
+        (tracking_number, email),
+        fetch_one=True,
+    )
+    if not req:
+        raise HTTPException(status_code=404, detail="No application found with that tracking number and email")
+
+    if req["status"] != "REJECTED":
+        raise HTTPException(status_code=400, detail="Only rejected applications can be resubmitted")
+
+    req_id = str(req["id"])
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+
+    # Build dynamic UPDATE for provided fields
+    updates = []
+    values = []
+    field_map = {
+        "first_name": first_name,
+        "last_name": last_name,
+        "student_number": student_number,
+        "school_id": school_id,
+        "campus_id": campus_id,
+        "programme_id": programme_id,
+        "stream": stream,
+        "semester": semester,
+        "year_of_passing": year_of_passing,
+        "cgpa": cgpa,
+        "contact_number": contact_number,
+    }
+    for col, val in field_map.items():
+        if val is not None:
+            updates.append(f"{col} = %s")
+            values.append(val)
+
+    # Always reset status back to pending payment approval (payment already done)
+    updates.append("status = %s")
+    values.append("PENDING_PAYMENT_APPROVAL")
+    updates.append("application_status = %s")
+    values.append("Payment Received")
+    updates.append("rejection_reason = %s")
+    values.append(None)
+    updates.append("updated_at = %s")
+    values.append(now)
+
+    values.append(req_id)  # WHERE clause
+
+    execute_query(
+        conn,
+        f"UPDATE verification_requests SET {', '.join(updates)} WHERE id = %s",
+        tuple(values),
+    )
+
+    # Remove old rejection document
+    execute_query(
+        conn,
+        "DELETE FROM attachments WHERE verification_id = %s AND file_category = 'rejection_document'",
+        (req_id,),
+    )
+
+    # Handle new document uploads (replace old ones)
+    if degree_certificate and degree_certificate.filename:
+        # Delete old degree certificate
+        execute_query(
+            conn,
+            "DELETE FROM attachments WHERE verification_id = %s AND file_category = 'degree_certificate'",
+            (req_id,),
+        )
+        meta = _save_file(degree_certificate, "degree_certificates")
+        execute_query(
+            conn,
+            """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)
+               VALUES (%s, 'degree_certificate', %s, %s, %s, %s, %s, 'anonymous', NULL)""",
+            (req_id, meta["original_name"], meta["stored_name"], meta["mime_type"], meta["file_size"], meta["file_path"]),
+        )
+
+    if marksheet and marksheet.filename:
+        # Delete old marksheet
+        execute_query(
+            conn,
+            "DELETE FROM attachments WHERE verification_id = %s AND file_category = 'marksheet'",
+            (req_id,),
+        )
+        meta = _save_file(marksheet, "marksheets")
+        execute_query(
+            conn,
+            """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)
+               VALUES (%s, 'marksheet', %s, %s, %s, %s, %s, 'anonymous', NULL)""",
+            (req_id, meta["original_name"], meta["stored_name"], meta["mime_type"], meta["file_size"], meta["file_path"]),
+        )
+
+    conn.commit()
+
+    req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (req_id,), fetch_one=True)
+    return _build_request_out(conn, req)

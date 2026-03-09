@@ -5,12 +5,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "@/context/AuthContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
+import FlowGuard from "@/components/FlowGuard";
 
 // Public Pages
 import Index from "./pages/Index";
 import VerifyDocumentPage from "./pages/VerifyDocumentPage";
 import VerificationSuccessPage from "./pages/VerificationSuccessPage";
 import TrackStatusPage from "./pages/TrackStatusPage";
+import ResubmitPage from "./pages/ResubmitPage";
 
 // Third Party Flow
 import ThirdPartyLoginPage from "./pages/ThirdPartyLoginPage";
@@ -42,8 +44,28 @@ const App = () => (
 
             {/* Student Flow - No auth required */}
             <Route path="/verify-document" element={<VerifyDocumentPage />} />
-            <Route path="/verification-success" element={<VerificationSuccessPage />} />
-            <Route path="/track-status" element={<TrackStatusPage />} />
+            <Route
+              path="/verification-success"
+              element={
+                <FlowGuard requiredKeys={["trackingNumber"]}>
+                  <VerificationSuccessPage />
+                </FlowGuard>
+              }
+            />
+            <Route
+              path="/track-status"
+              element={
+                <FlowGuard
+                  requiredKeys={["trackedRequest"]}
+                  alternativeQueryParams={["tracking", "email"]}
+                >
+                  <TrackStatusPage />
+                </FlowGuard>
+              }
+            />
+
+            {/* Resubmit rejected application — no auth, accessed via email link */}
+            <Route path="/resubmit" element={<ResubmitPage />} />
 
             {/* Third Party Flow - Login pages are public */}
             <Route path="/third-party/login" element={<ThirdPartyLoginPage />} />

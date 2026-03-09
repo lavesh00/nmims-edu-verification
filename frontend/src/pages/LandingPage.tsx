@@ -1,32 +1,9 @@
-import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { toast } from "@/hooks/use-toast";
-import { verificationApi } from "@/api/verificationRequests";
 import PortalHeader from "@/components/PortalHeader";
 import PortalFooter from "@/components/PortalFooter";
 
 const LandingPage = () => {
   const navigate = useNavigate();
-  const [trackingNumber, setTrackingNumber] = useState("");
-  const [trackingEmail, setTrackingEmail] = useState("");
-  const [trackingLoading, setTrackingLoading] = useState(false);
-
-  const handleTrack = async () => {
-    if (!trackingNumber || !trackingEmail) {
-      toast({ title: "Error", description: "Please enter both tracking number and email", variant: "destructive" });
-      return;
-    }
-    setTrackingLoading(true);
-    try {
-      const result = await verificationApi.track(trackingNumber, trackingEmail);
-      sessionStorage.setItem("trackedRequest", JSON.stringify(result));
-      navigate("/track-status");
-    } catch (err: any) {
-      toast({ title: "Not Found", description: err.message || "No application found with that tracking number and email", variant: "destructive" });
-    } finally {
-      setTrackingLoading(false);
-    }
-  };
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
@@ -54,38 +31,15 @@ const LandingPage = () => {
               </button>
             </div>
 
-            {/* Track Application */}
+            {/* Track Application — info only */}
             <div className="form-section">
               <h3 className="text-lg font-semibold mb-3 text-center">Track Your Application</h3>
-              <div className="mb-3">
-                <label className="form-label">Tracking Number</label>
-                <input
-                  type="text"
-                  placeholder="e.g. VER-A1B2C3D4"
-                  className="form-input"
-                  value={trackingNumber}
-                  onChange={(e) => setTrackingNumber(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && handleTrack()}
-                />
+              <div className="note-box">
+                <p className="text-sm text-muted-foreground">
+                  After submitting your application and completing payment, a tracking link will be
+                  sent to your registered email address. Use that link to check your application status anytime.
+                </p>
               </div>
-              <div className="mb-4">
-                <label className="form-label">Email</label>
-                <input
-                  type="email"
-                  placeholder="Email used in application"
-                  className="form-input"
-                  value={trackingEmail}
-                  onChange={(e) => setTrackingEmail(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && handleTrack()}
-                />
-              </div>
-              <button
-                className="w-full btn-primary disabled:opacity-50"
-                onClick={handleTrack}
-                disabled={trackingLoading}
-              >
-                {trackingLoading ? "Searching..." : "Track Application"}
-              </button>
             </div>
 
             {/* Login options */}

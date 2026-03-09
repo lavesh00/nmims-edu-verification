@@ -28,6 +28,8 @@ export const verificationApi = {
     return `${base}/verification-requests/${requestId}/invoice${token ? `?token=${token}` : ""}`;
   },
 
+  resubmit: (formData: FormData) => api.upload("/verification-requests/resubmit", formData),
+
   /** Fetch invoice HTML as blob for download/print. */
   downloadInvoice: async (requestId: string): Promise<Blob> => {
     const base = import.meta.env.VITE_API_URL || "http://localhost:8000/api";

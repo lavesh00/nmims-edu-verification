@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "@/hooks/use-toast";
 import { verificationApi } from "@/api/verificationRequests";
 import PortalHeader from "@/components/PortalHeader";
@@ -8,20 +8,44 @@ import StatusBadge from "@/components/StatusBadge";
 
 const TrackStatusPage = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [request, setRequest] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // Priority 1: Check URL query params (from email link)
+    const trackingParam = searchParams.get("tracking");
+    const emailParam = searchParams.get("email");
+
+    if (trackingParam && emailParam) {
+      // Fetch from API using URL params
+      verificationApi
+        .track(trackingParam, emailParam)
+        .then((result) => {
+          setRequest(result);
+          // Also cache in sessionStorage for page refreshes
+          sessionStorage.setItem("trackedRequest", JSON.stringify(result));
+        })
+        .catch((err) => {
+          toast({
+            title: "Not Found",
+            description: err.message || "No application found with that tracking number and email.",
+            variant: "destructive",
+          });
+        })
+        .finally(() => setLoading(false));
+      return;
+    }
+
+    // Priority 2: Check sessionStorage (from in-app navigation)
     const stored = sessionStorage.getItem("trackedRequest");
     if (stored) {
       setRequest(JSON.parse(stored));
       setLoading(false);
     } else {
       setLoading(false);
-      toast({ title: "Error", description: "No tracked request found. Please track from home page.", variant: "destructive" });
     }
-  }, []);
-
+  }, [searchParams]);
 
   if (loading) {
     return (
@@ -38,7 +62,7 @@ const TrackStatusPage = () => {
       <div className="min-h-screen flex flex-col bg-background">
         <PortalHeader />
         <main className="flex-1 flex items-center justify-center flex-col gap-4">
-          <p className="text-muted-foreground">No application found. Please track from the home page.</p>
+          <p className="text-muted-foreground">No application found. Please use the tracking link from your email.</p>
           <button onClick={() => navigate("/")} className="btn-primary">Go to Home</button>
         </main>
         <PortalFooter />
@@ -59,7 +83,7 @@ const TrackStatusPage = () => {
         {request.trackingNumber && (
           <div className="note-box mb-6">
             <p className="text-sm">Tracking Number: <span className="font-bold text-lg">{request.trackingNumber}</span></p>
-            <p className="text-xs text-muted-foreground mt-1">Save this number to track your application later.</p>
+            <p className="text-xs text-muted-foreground mt-1">Use the link from your email to check your status anytime.</p>
           </div>
         )}
 
@@ -87,21 +111,25 @@ const TrackStatusPage = () => {
           </table>
         </div>
 
-        {/* Download Documents */}
-        {(request.approvedDocument || request.rejectionDocument) && (
+        {/* Verification Documents (approval/rejection) */}
+        {(request.approvedDocuments?.length > 0 || request.approvedDocument || request.rejectionDocument) && (
           <div className="form-section">
-            <h3 className="font-semibold mb-3">Documents</h3>
-            <div className="flex gap-4">
-              {request.approvedDocument && (
+            <h3 className="font-semibold mb-3">Verification Documents</h3>
+            <div className="flex flex-wrap gap-3">
+              {/* Show ALL approved documents (admin-uploaded + auto-generated) */}
+              {(request.approvedDocuments || (request.approvedDocument ? [request.approvedDocument] : [])).map((doc: any, idx: number) => (
                 <a
-                  href={verificationApi.getAttachmentUrl(request.id, request.approvedDocument.id)}
+                  key={doc.id}
+                  href={verificationApi.getAttachmentUrl(request.id, doc.id)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn-success btn-sm"
                 >
-                  Download Verification Confirmation
+                  {request.approvedDocuments?.length > 1
+                    ? `Download Document ${idx + 1} — ${doc.originalName}`
+                    : "Download Verification Confirmation"}
                 </a>
-              )}
+              ))}
               {request.rejectionDocument && (
                 <a
                   href={verificationApi.getAttachmentUrl(request.id, request.rejectionDocument.id)}
@@ -112,6 +140,27 @@ const TrackStatusPage = () => {
                   Download Rejection Letter
                 </a>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* Submitted Documents (student uploads) */}
+        {request.attachments?.length > 0 && (
+          <div className="form-section">
+            <h3 className="font-semibold mb-3">Submitted Documents</h3>
+            <div className="flex flex-wrap gap-3">
+              {request.attachments.map((att: any) => (
+                <a
+                  key={att.id}
+                  href={verificationApi.getAttachmentUrl(request.id, att.id)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-secondary btn-sm"
+                >
+                  {att.fileCategory === "degree_certificate" ? "Degree Certificate" :
+                   att.fileCategory === "marksheet" ? "Marksheet" : att.originalName}
+                </a>
+              ))}
             </div>
           </div>
         )}

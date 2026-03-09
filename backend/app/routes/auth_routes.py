@@ -1,6 +1,8 @@
 """Authentication routes."""
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 import bcrypt as _bcrypt
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 
 class _BcryptHelper:
     @staticmethod
@@ -15,14 +17,16 @@ from app.database import get_db, execute_query
 from app.auth import create_access_token, get_current_user, get_current_agency, get_current_admin, decode_token
 from app.models.schemas import UserSignup, UserLogin, AdminLogin, AgencyRegister, AgencyLogin, TokenResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from fastapi import Request
+
+limiter = Limiter(key_func=get_remote_address)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 security = HTTPBearer(auto_error=False)
 
 
 @router.post("/signup")
-def signup(data: UserSignup, conn=Depends(get_db)):
+@limiter.limit("10/minute")
+def signup(request: Request, data: UserSignup, conn=Depends(get_db)):
     """Register a new student user."""
     existing = execute_query(conn, "SELECT id FROM users WHERE email = %s", (data.email,), fetch_one=True)
     if existing:
@@ -56,7 +60,8 @@ def signup(data: UserSignup, conn=Depends(get_db)):
 
 
 @router.post("/login")
-def login(data: UserLogin, conn=Depends(get_db)):
+@limiter.limit("10/minute")
+def login(request: Request, data: UserLogin, conn=Depends(get_db)):
     """Student login."""
     user = execute_query(
         conn,
@@ -85,7 +90,8 @@ def login(data: UserLogin, conn=Depends(get_db)):
 
 
 @router.post("/admin/login")
-def admin_login(data: AdminLogin, conn=Depends(get_db)):
+@limiter.limit("5/minute")
+def admin_login(request: Request, data: AdminLogin, conn=Depends(get_db)):
     """Admin login."""
     admin = execute_query(
         conn,
@@ -155,7 +161,8 @@ def agency_register(data: AgencyRegister, conn=Depends(get_db)):
 
 
 @router.post("/agency/login")
-def agency_login(data: AgencyLogin, conn=Depends(get_db)):
+@limiter.limit("10/minute")
+def agency_login(request: Request, data: AgencyLogin, conn=Depends(get_db)):
     """Agency login - only works if admin has approved."""
     agency = execute_query(
         conn,
