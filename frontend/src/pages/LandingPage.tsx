@@ -21,7 +21,7 @@ const LandingPage = () => {
             <div className="form-section">
               <h2 className="text-2xl font-semibold mb-3 text-center">Education Verification</h2>
               <p className="text-sm text-muted-foreground mb-6 text-center">
-                Apply for verification of your NMIMS educational documents. No account required.
+                For students only. Third-party agencies, please use the login below.
               </p>
               <button
                 className="w-full btn-primary py-3 text-lg"

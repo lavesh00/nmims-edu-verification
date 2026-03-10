@@ -16,7 +16,7 @@ const PortalHeader = ({ showLogout, userType, onLogout }: PortalHeaderProps) => 
             <img
               src="/nmims-logo.jpeg"
               alt="NMIMS University"
-              className="h-14 w-auto brightness-0 invert"
+              className="h-14 w-auto rounded"
             />
             <div>
               <h1 className="text-lg font-bold text-white">
