@@ -31,17 +31,6 @@ const LandingPage = () => {
               </button>
             </div>
 
-            {/* Track Application — info only */}
-            <div className="form-section">
-              <h3 className="text-lg font-semibold mb-3 text-center">Track Your Application</h3>
-              <div className="note-box">
-                <p className="text-sm text-muted-foreground">
-                  After submitting your application and completing payment, a tracking link will be
-                  sent to your registered email address. Use that link to check your application status anytime.
-                </p>
-              </div>
-            </div>
-
             {/* Login options */}
             <div className="flex flex-col gap-2">
               <button
