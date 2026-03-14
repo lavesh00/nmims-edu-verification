@@ -1,46 +1,37 @@
 import api from "./client";
 
 export const paymentApi = {
-  initiate: (data: { verificationId: string; paymentMethod: string }) =>
-    api.post("/payments/initiate", {
-      verification_id: data.verificationId,
-      payment_method: data.paymentMethod,
-    }),
+  /** Create GQ payment order for agency-submitted requests (auth required). */
+  initiate: (data: { verificationId: string }) =>
+    api.post<{ payment_id: string; redirect_url: string; reference_id: string }>(
+      "/payments/initiate",
+      { verification_id: data.verificationId }
+    ),
 
-  /** Public payment initiate for anonymous (student) submissions. */
-  initiatePublic: (data: { verificationId: string; paymentMethod: string }) =>
-    api.post("/payments/initiate-public", {
-      verification_id: data.verificationId,
-      payment_method: data.paymentMethod,
-    }),
+  /** Create GQ payment order for anonymous student submissions. */
+  initiatePublic: (data: { verificationId: string }) =>
+    api.post<{ payment_id: string; redirect_url: string; reference_id: string }>(
+      "/payments/initiate-public",
+      { verification_id: data.verificationId }
+    ),
 
-  callback: (data: {
-    verificationId: string;
-    transactionId: string;
-    status: string;
-    bankDetails?: string;
-  }) =>
-    api.post("/payments/callback", {
-      verification_id: data.verificationId,
-      transaction_id: data.transactionId,
-      status: data.status,
-      bank_details: data.bankDetails || "Payment Gateway",
-    }),
+  /** Check payment status after redirect (uses ref + vid from URL params). */
+  verifyStatus: (ref: string, vid: string) =>
+    api.get(`/payments/verify-status?ref=${encodeURIComponent(ref)}&vid=${encodeURIComponent(vid)}`),
 
-  /** Public payment callback for anonymous (student) submissions. */
-  callbackPublic: (data: {
-    verificationId: string;
-    transactionId: string;
-    status: string;
-    bankDetails?: string;
-  }) =>
-    api.post("/payments/callback-public", {
-      verification_id: data.verificationId,
-      transaction_id: data.transactionId,
-      status: data.status,
-      bank_details: data.bankDetails || "Payment Gateway",
-    }),
+  /** Resolve payment by GQ application code (mihpayid) from GQ redirect URL. */
+  resolveGq: (mihpayid: string) =>
+    api.get(`/payments/resolve-gq?mihpayid=${encodeURIComponent(mihpayid)}`),
 
+  /** Poll GQ Status API directly (fallback). */
+  checkStatus: (verificationId: string) =>
+    api.get(`/payments/check-status/${verificationId}`),
+
+  /** Get payment history for a verification request. */
+  getHistory: (verificationId: string) =>
+    api.get(`/payments/history/${verificationId}`),
+
+  /** Get latest payment info (auth required, backward compat). */
   getByVerificationId: (verificationId: string) =>
     api.get(`/payments/${verificationId}`),
 };

@@ -36,6 +36,18 @@ SMTP_FROM_NAME = os.getenv("SMTP_FROM_NAME", "NMIMS Verification Portal")
 SMTP_FROM_EMAIL = os.getenv("SMTP_FROM_EMAIL", SMTP_USER)
 SMTP_ENABLED = os.getenv("SMTP_ENABLED", "false").lower() == "true"
 
+# ── GrayQuest Payment Gateway ──
+GQ_BASE_URL = os.getenv("GQ_BASE_URL", "https://erp-api-stage.graydev.tech")
+GQ_API_KEY = os.getenv("GQ_API_KEY", "")
+GQ_AUTH_HEADER = os.getenv("GQ_AUTH_HEADER", "")  # "Basic <b64>"
+GQ_SLUG = os.getenv("GQ_SLUG", "svkm-nmims-all-vile-parle")
+GQ_WEBHOOK_URL = os.getenv("GQ_WEBHOOK_URL", "")  # ngrok or production URL for webhook
+GQ_WEBHOOK_ALLOWED_IPS = [
+    ip.strip()
+    for ip in os.getenv("GQ_WEBHOOK_ALLOWED_IPS", "").split(",")
+    if ip.strip()
+]
+
 # Parse DB URL components
 _db = DATABASE_URL.replace("postgresql://", "")
 _userpass, _hostdb = _db.split("@")

@@ -13,6 +13,8 @@ import VerifyDocumentPage from "./pages/VerifyDocumentPage";
 import VerificationSuccessPage from "./pages/VerificationSuccessPage";
 import TrackStatusPage from "./pages/TrackStatusPage";
 import ResubmitPage from "./pages/ResubmitPage";
+import PaymentSuccessPage from "./pages/PaymentSuccessPage";
+import PaymentFailurePage from "./pages/PaymentFailurePage";
 
 // Third Party Flow
 import ThirdPartyLoginPage from "./pages/ThirdPartyLoginPage";
@@ -63,6 +65,10 @@ const App = () => (
                 </FlowGuard>
               }
             />
+
+            {/* Payment gateway return pages */}
+            <Route path="/payment-success" element={<PaymentSuccessPage />} />
+            <Route path="/payment-failure" element={<PaymentFailurePage />} />
 
             {/* Resubmit rejected application — no auth, accessed via email link */}
             <Route path="/resubmit" element={<ResubmitPage />} />

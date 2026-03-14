@@ -40,26 +40,30 @@ export const authApi = {
     contactMobile: string;
     contactAlternatePhone?: string;
     password: string;
-  }) =>
-    api.post("/auth/agency/register", {
-      legal_name: data.legalName,
-      agency_type: data.agencyType,
-      year_of_establishment: data.yearOfEstablishment,
-      registration_license_number: data.registrationLicenseNumber,
-      country_of_registration: data.countryOfRegistration,
-      registered_address: data.registeredAddress,
-      operational_address: data.operationalAddress,
-      website_url: data.websiteUrl,
-      gst_number: data.gstNumber,
-      pan_number: data.panNumber,
-      contact_first_name: data.contactFirstName,
-      contact_last_name: data.contactLastName,
-      contact_designation: data.contactDesignation,
-      contact_email: data.contactEmail,
-      contact_mobile: data.contactMobile,
-      contact_alternate_phone: data.contactAlternatePhone,
-      password: data.password,
-    }),
+    idProof?: File;
+  }) => {
+    const formData = new FormData();
+    formData.append("legal_name", data.legalName);
+    if (data.agencyType) formData.append("agency_type", data.agencyType);
+    if (data.yearOfEstablishment) formData.append("year_of_establishment", String(data.yearOfEstablishment));
+    if (data.registrationLicenseNumber) formData.append("registration_license_number", data.registrationLicenseNumber);
+    if (data.countryOfRegistration) formData.append("country_of_registration", data.countryOfRegistration);
+    if (data.registeredAddress) formData.append("registered_address", data.registeredAddress);
+    if (data.operationalAddress) formData.append("operational_address", data.operationalAddress);
+    if (data.websiteUrl) formData.append("website_url", data.websiteUrl);
+    if (data.gstNumber) formData.append("gst_number", data.gstNumber);
+    if (data.panNumber) formData.append("pan_number", data.panNumber);
+    formData.append("contact_first_name", data.contactFirstName);
+    formData.append("contact_last_name", data.contactLastName);
+    if (data.contactDesignation) formData.append("contact_designation", data.contactDesignation);
+    formData.append("contact_email", data.contactEmail);
+    formData.append("contact_mobile", data.contactMobile);
+    if (data.contactAlternatePhone) formData.append("contact_alternate_phone", data.contactAlternatePhone);
+    formData.append("password", data.password);
+    if (data.idProof) formData.append("id_proof", data.idProof);
+
+    return api.post("/auth/agency/register", formData);
+  },
 
   agencyLogin: (data: { email: string; password: string }) =>
     api.post("/auth/agency/login", data),

@@ -6,12 +6,22 @@ export const adminApi = {
     search?: string;
     page?: number;
     limit?: number;
+    from_date?: string;
+    to_date?: string;
+    school_id?: number;
+    sap_no?: string;
+    name?: string;
   }) => {
     const qs = new URLSearchParams();
     if (params?.status) qs.append("status", params.status);
     if (params?.search) qs.append("search", params.search);
     if (params?.page) qs.append("page", String(params.page));
     if (params?.limit) qs.append("limit", String(params.limit));
+    if (params?.from_date) qs.append("from_date", params.from_date);
+    if (params?.to_date) qs.append("to_date", params.to_date);
+    if (params?.school_id) qs.append("school_id", String(params.school_id));
+    if (params?.sap_no) qs.append("sap_no", params.sap_no);
+    if (params?.name) qs.append("name", params.name);
     const q = qs.toString();
     return api.get(`/admin/verification-requests${q ? `?${q}` : ""}`);
   },
@@ -19,22 +29,20 @@ export const adminApi = {
   getVerificationRequest: (id: string) =>
     api.get(`/admin/verification-requests/${id}`),
 
-  approvePayment: (id: string) =>
-    api.patch(`/admin/verification-requests/${id}/approve-payment`),
-
-  rejectPayment: (id: string) =>
-    api.patch(`/admin/verification-requests/${id}/reject-payment`),
-
-  approveVerification: (id: string) =>
-    api.patch(`/admin/verification-requests/${id}/approve`),
+  approveVerification: (id: string, formData?: FormData) => {
+    if (formData) {
+      return api.upload(`/admin/verification-requests/${id}/approve`, formData);
+    }
+    return api.patch(`/admin/verification-requests/${id}/approve`);
+  },
 
   rejectVerification: (id: string, reason: string) =>
     api.patch(`/admin/verification-requests/${id}/reject`, {
       rejection_reason: reason,
     }),
 
-  forwardForReview: (id: string, emails: string[]) =>
-    api.patch(`/admin/verification-requests/${id}/forward`, { emails }),
+  forwardForReview: (id: string, data: { admin_ids?: string[]; emails?: string[] }) =>
+    api.patch(`/admin/verification-requests/${id}/forward`, data),
 
   uploadDocument: (id: string, formData: FormData) =>
     api.upload(`/admin/verification-requests/${id}/upload-document`, formData),
@@ -74,7 +82,13 @@ export const adminApi = {
     return res.blob();
   },
 
+  // Agency management
   getAgencies: () => api.get("/admin/agencies"),
+
+  getAgencyDetail: (id: string) => api.get(`/admin/agencies/${id}`),
+
+  updateAgency: (id: string, data: any) =>
+    api.patch(`/admin/agencies/${id}/update`, data),
 
   approveAgency: (id: string) =>
     api.patch(`/admin/agencies/${id}/approve`),
@@ -84,6 +98,9 @@ export const adminApi = {
 
   deleteAgency: (agencyId: string) =>
     api.delete(`/admin/agencies/${agencyId}`),
+
+  // Forwarded requests
+  getForwardedRequests: () => api.get("/admin/forwarded-requests"),
 
   // Admin management
   getAdmins: () => api.get("/admin/admins"),
@@ -99,11 +116,34 @@ export const adminApi = {
   deleteAdmin: (adminId: string) =>
     api.delete(`/admin/admins/${adminId}`),
 
-  // User management
-  getUsers: () => api.get("/admin/users"),
+  // Master data management (super admin)
+  createSchool: (data: { code: string; full_name: string }) =>
+    api.post("/master/admin/schools", data),
+  updateSchool: (id: number, data: any) =>
+    api.patch(`/master/admin/schools/${id}`, data),
+  deleteSchool: (id: number) =>
+    api.delete(`/master/admin/schools/${id}`),
 
-  deleteUser: (userId: string) =>
-    api.delete(`/admin/users/${userId}`),
+  createCampus: (data: { name: string }) =>
+    api.post("/master/admin/campuses", data),
+  updateCampus: (id: number, data: any) =>
+    api.patch(`/master/admin/campuses/${id}`, data),
+  deleteCampus: (id: number) =>
+    api.delete(`/master/admin/campuses/${id}`),
+
+  createProgramme: (data: { name: string; school_id: number; campus_id: number }) =>
+    api.post("/master/admin/programmes", data),
+  updateProgramme: (id: number, data: any) =>
+    api.patch(`/master/admin/programmes/${id}`, data),
+  deleteProgramme: (id: number) =>
+    api.delete(`/master/admin/programmes/${id}`),
+
+  getFeeRulesAdmin: () => api.get("/master/admin/fee-rules"),
+  createFeeRule: (data: any) => api.post("/master/admin/fee-rules", data),
+  updateFeeRule: (id: number, data: any) =>
+    api.patch(`/master/admin/fee-rules/${id}`, data),
+  deleteFeeRule: (id: number) =>
+    api.delete(`/master/admin/fee-rules/${id}`),
 
   // Update verification request
   updateVerificationRequest: (requestId: string, data: any) =>

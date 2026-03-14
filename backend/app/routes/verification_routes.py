@@ -1,11 +1,19 @@
 """Verification request routes."""
+import io
 import os
 import uuid
 import string
 import random
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from typing import Optional
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import inch
+from reportlab.lib.colors import HexColor, black, white
+from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, Image
+from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from app.database import get_db, execute_query
 from app.auth import get_current_user_or_agency
 from app.services.fee_service import calculate_fee
@@ -103,11 +111,18 @@ def _build_request_out(conn, req: dict) -> dict:
         pay_out = {
             "id": str(payment["id"]),
             "amount": float(payment["amount"]),
-            "paymentMethod": payment["payment_method"],
-            "transactionId": payment["transaction_id"],
-            "bankDetails": payment["bank_details"],
+            "paymentMethod": payment.get("payment_method") or "",
+            "transactionId": payment.get("transaction_id") or "",
+            "bankDetails": payment.get("bank_details") or "",
             "paymentStatus": payment["payment_status"],
-            "paidAt": str(payment["paid_at"]) if payment["paid_at"] else None,
+            "paidAt": str(payment["paid_at"]) if payment.get("paid_at") else None,
+            "gqApplicationCode": payment.get("gq_application_code") or "",
+            "gqOrderCode": payment.get("gq_order_code") or "",
+            "gqReferenceId": payment.get("gq_reference_id") or "",
+            "gqBankReferenceId": payment.get("gq_bank_reference_id") or "",
+            "gqPaymentMethod": payment.get("gq_payment_method") or "",
+            "gqPaymentCode": payment.get("gq_payment_code") or "",
+            "invoiceNumber": payment.get("invoice_number") or "",
         }
 
     return {
@@ -136,6 +151,10 @@ def _build_request_out(conn, req: dict) -> dict:
         "applicationStatus": req["application_status"],
         "status": req["status"],
         "rejectionReason": req.get("rejection_reason"),
+        "agencyId": str(req["agency_id"]) if req.get("agency_id") else None,
+        "forwardedTo": req.get("forwarded_to"),
+        "forwardedToAdminId": str(req["forwarded_to_admin_id"]) if req.get("forwarded_to_admin_id") else None,
+        "forwardedDate": str(req["forwarded_date"]) if req.get("forwarded_date") else None,
         "createdAt": str(req["created_at"]) if req.get("created_at") else None,
         "updatedAt": str(req["updated_at"]) if req.get("updated_at") else None,
         "attachments": att_list,
@@ -400,17 +419,11 @@ def download_attachment(request_id: str, attachment_id: str, conn=Depends(get_db
 
 
 @router.get("/{request_id}/invoice")
-def generate_invoice(request_id: str, current_user=Depends(get_current_user_or_agency), conn=Depends(get_db)):
-    """Generate an invoice HTML for a verification request. Requires auth."""
+def generate_invoice(request_id: str, conn=Depends(get_db)):
+    """Generate a formal PDF invoice for a verification request."""
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
     if not req:
         raise HTTPException(status_code=404, detail="Request not found")
-
-    # Check ownership
-    if current_user["type"] == "student" and str(req.get("user_id")) != current_user["id"]:
-        raise HTTPException(status_code=403, detail="Not authorized")
-    if current_user["type"] == "agency" and str(req.get("agency_id")) != current_user["id"]:
-        raise HTTPException(status_code=403, detail="Not authorized")
 
     # Get school/campus/programme names
     school_name = campus_name = programme_name = ""
@@ -432,66 +445,198 @@ def generate_invoice(request_id: str, current_user=Depends(get_current_user_or_a
         fetch_one=True,
     )
 
+    # Get agency info if agency request
+    agency = None
+    if req.get("agency_id"):
+        agency = execute_query(conn, "SELECT * FROM agencies WHERE id = %s", (str(req["agency_id"]),), fetch_one=True)
+
+    # Build PDF
+    pdf_buffer = io.BytesIO()
+    doc = SimpleDocTemplate(pdf_buffer, pagesize=letter, rightMargin=0.5*inch, leftMargin=0.5*inch, topMargin=0.5*inch, bottomMargin=0.5*inch)
+    elements = []
+    styles = getSampleStyleSheet()
+
+    title_style = ParagraphStyle('InvTitle', parent=styles['Heading1'], fontSize=16, textColor=HexColor('#8B0000'), spaceAfter=6, alignment=TA_CENTER, fontName='Helvetica-Bold')
+    subtitle_style = ParagraphStyle('InvSubtitle', parent=styles['Normal'], fontSize=10, textColor=black, alignment=TA_CENTER, spaceAfter=4)
+    section_style = ParagraphStyle('Section', parent=styles['Heading2'], fontSize=11, textColor=HexColor('#8B0000'), spaceAfter=6, fontName='Helvetica-Bold')
+    normal_style = ParagraphStyle('NormalText', parent=styles['Normal'], fontSize=9, textColor=black)
+    footer_style = ParagraphStyle('Footer', parent=styles['Normal'], fontSize=7, textColor=HexColor('#666666'), alignment=TA_CENTER, spaceAfter=2)
+
+    # Logo
+    logo_path = os.path.join(os.path.dirname(__file__), "../../frontend/public/nmims-logo1.jpeg")
+    if os.path.exists(logo_path):
+        try:
+            logo = Image(logo_path, width=1.0*inch, height=1.0*inch)
+            logo_table = Table([[logo]], colWidths=[7.5*inch])
+            logo_table.setStyle(TableStyle([('ALIGN', (0, 0), (-1, -1), 'CENTER')]))
+            elements.append(logo_table)
+            elements.append(Spacer(1, 0.1*inch))
+        except Exception:
+            pass
+
+    # Header
+    elements.append(Paragraph("SVKM's Narsee Monjee Institute of Management Studies", title_style))
+    elements.append(Paragraph("Deemed-to-be University | Online Education Verification Portal", subtitle_style))
+    elements.append(Spacer(1, 0.05*inch))
+
+    # Divider
+    div_table = Table([[""]],colWidths=[7.5*inch])
+    div_table.setStyle(TableStyle([('LINEBELOW', (0, 0), (-1, -1), 2, HexColor('#8B0000'))]))
+    elements.append(div_table)
+    elements.append(Spacer(1, 0.15*inch))
+
+    # Invoice title
+    elements.append(Paragraph("TAX INVOICE", ParagraphStyle('InvBig', parent=styles['Heading1'], fontSize=14, alignment=TA_CENTER, fontName='Helvetica-Bold', spaceAfter=10)))
+
+    # Invoice info
+    inv_number = payment.get("invoice_number", f"INV-{request_id[:8].upper()}") if payment else f"INV-{request_id[:8].upper()}"
     created_date = str(req["created_at"])[:10] if req.get("created_at") else "N/A"
-    paid_at = str(payment["paid_at"])[:10] if payment and payment.get("paid_at") else "N/A"
-    txn_id = payment["transaction_id"] if payment else "N/A"
-    pay_method = payment["payment_method"] if payment else "N/A"
+    paid_date = str(payment["paid_at"])[:10] if payment and payment.get("paid_at") else "N/A"
 
-    invoice_html = f"""<!DOCTYPE html>
-<html><head><title>Invoice - {request_id[:8].upper()}</title>
-<style>
-body {{ font-family: Arial, sans-serif; margin: 40px; color: #333; }}
-.header {{ text-align: center; border-bottom: 3px solid #8B0000; padding-bottom: 15px; margin-bottom: 20px; }}
-.header h2 {{ color: #8B0000; margin: 0; }}
-.header h3 {{ color: #555; margin: 5px 0; }}
-.invoice-info {{ display: flex; justify-content: space-between; margin-bottom: 20px; }}
-.invoice-info div {{ font-size: 13px; }}
-table {{ width: 100%; border-collapse: collapse; margin: 15px 0; }}
-th, td {{ border: 1px solid #ddd; padding: 10px; text-align: left; font-size: 13px; }}
-th {{ background-color: #8B0000; color: white; }}
-.total-row {{ font-weight: bold; background-color: #f5f5f5; }}
-.footer {{ margin-top: 30px; border-top: 1px solid #ccc; padding-top: 10px; font-size: 11px; color: #666; text-align: center; }}
-@media print {{ body {{ margin: 20px; }} }}
-</style></head><body>
-<div class="header">
-  <h2>SVKM's Narsee Monjee Institute of Management Studies</h2>
-  <h3>Online Education Verification Portal - Invoice</h3>
-</div>
-<div class="invoice-info">
-  <div><strong>Invoice No:</strong> INV-{request_id[:8].upper()}<br>
-  <strong>Date:</strong> {created_date}</div>
-  <div style="text-align:right;"><strong>Status:</strong> {req['status']}<br>
-  <strong>Request Type:</strong> {req['request_type']}</div>
-</div>
-<h4 style="margin-bottom:5px;">Student Details</h4>
-<table>
-<tr><th>Field</th><th>Details</th></tr>
-<tr><td>Student Name</td><td>{req['first_name']} {req['last_name']}</td></tr>
-<tr><td>SAP/Registration No.</td><td>{req['student_number']}</td></tr>
-<tr><td>School</td><td>{school_name}</td></tr>
-<tr><td>Campus</td><td>{campus_name}</td></tr>
-<tr><td>Programme</td><td>{programme_name}</td></tr>
-<tr><td>Year of Passing</td><td>{req.get('year_of_passing', 'N/A')}</td></tr>
-<tr><td>CGPA</td><td>{req.get('cgpa', 'N/A')}</td></tr>
-</table>
-<h4 style="margin-bottom:5px;">Payment Details</h4>
-<table>
-<tr><th>Description</th><th style="text-align:right;">Amount</th></tr>
-<tr><td>Verification Fee ({req['request_type']})</td><td style="text-align:right;">Rs. {float(req['base_amount']):.2f}</td></tr>
-<tr><td>GST (18%)</td><td style="text-align:right;">Rs. {float(req['gst_amount']):.2f}</td></tr>
-<tr class="total-row"><td>Total Amount Payable</td><td style="text-align:right;">Rs. {float(req['amount_payable']):.2f}</td></tr>
-</table>
-<table>
-<tr><td><strong>Transaction ID:</strong> {txn_id}</td><td><strong>Payment Method:</strong> {pay_method}</td><td><strong>Paid On:</strong> {paid_at}</td></tr>
-</table>
-<div class="footer">
-<p>This is a computer-generated invoice from the NMIMS Online Education Verification Portal.</p>
-<p>SVKM's Narsee Monjee Institute of Management Studies (NMIMS) Deemed-to-be University</p>
-</div>
-</body></html>"""
+    ref_left = ParagraphStyle('RefL', parent=normal_style, alignment=TA_LEFT)
+    ref_right = ParagraphStyle('RefR', parent=normal_style, alignment=TA_RIGHT)
+    info_data = [
+        [Paragraph(f"<b>Invoice No:</b> {inv_number}", ref_left), Paragraph(f"<b>Date:</b> {created_date}", ref_right)],
+        [Paragraph(f"<b>Request Type:</b> {req['request_type']}", ref_left), Paragraph(f"<b>Payment Date:</b> {paid_date}", ref_right)],
+    ]
+    info_table = Table(info_data, colWidths=[3.75*inch, 3.75*inch])
+    info_table.setStyle(TableStyle([('VALIGN', (0, 0), (-1, -1), 'TOP')]))
+    elements.append(info_table)
+    elements.append(Spacer(1, 0.15*inch))
 
-    from fastapi.responses import HTMLResponse
-    return HTMLResponse(content=invoice_html, media_type="text/html")
+    # Bill To section
+    elements.append(Paragraph("BILL TO", section_style))
+    if agency:
+        bill_name = agency["legal_name"]
+        bill_contact = f"{agency['contact_first_name']} {agency['contact_last_name']}"
+        bill_data = [
+            ["Agency Name", bill_name],
+            ["Contact Person", bill_contact],
+            ["Email", agency["contact_email"]],
+            ["GST Number", agency.get("gst_number") or "N/A"],
+            ["PAN Number", agency.get("pan_number") or "N/A"],
+        ]
+    else:
+        bill_name = f"{req['first_name']} {req['last_name']}"
+        bill_data = [
+            ["Name", bill_name],
+            ["Email", req.get("receiver_email") or "N/A"],
+            ["Contact", req.get("contact_number") or "N/A"],
+        ]
+    bill_table = Table(bill_data, colWidths=[2.0*inch, 5.5*inch])
+    bill_table.setStyle(TableStyle([
+        ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+        ('FONTSIZE', (0, 0), (-1, -1), 9),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+        ('TOPPADDING', (0, 0), (-1, -1), 4),
+        ('BACKGROUND', (0, 0), (-1, -1), HexColor('#f9f9f9')),
+        ('GRID', (0, 0), (-1, -1), 0.5, HexColor('#dddddd')),
+    ]))
+    elements.append(bill_table)
+    elements.append(Spacer(1, 0.15*inch))
+
+    # Student Details
+    elements.append(Paragraph("VERIFICATION DETAILS", section_style))
+    student_data = [
+        ["Student Name", f"{req['first_name']} {req['last_name']}"],
+        ["SAP/Registration No.", req.get("student_number") or "N/A"],
+        ["School", school_name or "N/A"],
+        ["Campus", campus_name or "N/A"],
+        ["Programme", programme_name or "N/A"],
+        ["Year of Passing", req.get("year_of_passing") or "N/A"],
+        ["CGPA", req.get("cgpa") or "N/A"],
+    ]
+    st_table = Table(student_data, colWidths=[2.0*inch, 5.5*inch])
+    st_table.setStyle(TableStyle([
+        ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+        ('FONTSIZE', (0, 0), (-1, -1), 9),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+        ('TOPPADDING', (0, 0), (-1, -1), 4),
+        ('GRID', (0, 0), (-1, -1), 0.5, HexColor('#dddddd')),
+        ('ROWBACKGROUNDS', (0, 0), (-1, -1), [white, HexColor('#f5f5f5')]),
+    ]))
+    elements.append(st_table)
+    elements.append(Spacer(1, 0.15*inch))
+
+    # Payment Details
+    elements.append(Paragraph("PAYMENT DETAILS", section_style))
+    base = float(req['base_amount'])
+    gst = float(req['gst_amount'])
+    total = float(req['amount_payable'])
+    pay_data = [
+        [Paragraph("<b>Description</b>", normal_style), Paragraph("<b>Amount (INR)</b>", ParagraphStyle('R', parent=normal_style, alignment=TA_RIGHT))],
+        [f"Education Verification Fee ({req['request_type']})", f"Rs. {base:,.2f}"],
+        ["GST @ 18%", f"Rs. {gst:,.2f}"],
+    ]
+    pay_table = Table(pay_data, colWidths=[5.5*inch, 2.0*inch])
+    pay_table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), HexColor('#8B0000')),
+        ('TEXTCOLOR', (0, 0), (-1, 0), white),
+        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+        ('FONTSIZE', (0, 0), (-1, -1), 9),
+        ('ALIGN', (1, 0), (1, -1), 'RIGHT'),
+        ('GRID', (0, 0), (-1, -1), 0.5, HexColor('#dddddd')),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+        ('TOPPADDING', (0, 0), (-1, -1), 6),
+    ]))
+    elements.append(pay_table)
+
+    # Total row
+    total_data = [["Total Amount Payable", f"Rs. {total:,.2f}"]]
+    total_table = Table(total_data, colWidths=[5.5*inch, 2.0*inch])
+    total_table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, -1), HexColor('#f5f5f5')),
+        ('FONTNAME', (0, 0), (-1, -1), 'Helvetica-Bold'),
+        ('FONTSIZE', (0, 0), (-1, -1), 10),
+        ('ALIGN', (1, 0), (1, -1), 'RIGHT'),
+        ('GRID', (0, 0), (-1, -1), 0.5, HexColor('#dddddd')),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+        ('TOPPADDING', (0, 0), (-1, -1), 8),
+    ]))
+    elements.append(total_table)
+    elements.append(Spacer(1, 0.15*inch))
+
+    # Transaction Info
+    if payment:
+        elements.append(Paragraph("TRANSACTION INFORMATION", section_style))
+        txn_data = [
+            ["Transaction ID", payment.get("transaction_id") or payment.get("gq_payment_code") or "N/A"],
+            ["Payment Method", payment.get("gq_payment_method") or payment.get("payment_method") or "N/A"],
+            ["GQ Application Code", payment.get("gq_application_code") or "N/A"],
+            ["GQ Reference ID", payment.get("gq_reference_id") or "N/A"],
+            ["Bank Reference ID", payment.get("gq_bank_reference_id") or "N/A"],
+            ["Invoice Number", payment.get("invoice_number") or "N/A"],
+        ]
+        txn_table = Table(txn_data, colWidths=[2.0*inch, 5.5*inch])
+        txn_table.setStyle(TableStyle([
+            ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, -1), 9),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+            ('TOPPADDING', (0, 0), (-1, -1), 4),
+            ('GRID', (0, 0), (-1, -1), 0.5, HexColor('#dddddd')),
+            ('ROWBACKGROUNDS', (0, 0), (-1, -1), [white, HexColor('#f5f5f5')]),
+        ]))
+        elements.append(txn_table)
+        elements.append(Spacer(1, 0.2*inch))
+
+    # Footer
+    elements.append(Spacer(1, 0.2*inch))
+    footer_lines = [
+        "This is a computer-generated invoice and does not require a signature.",
+        "SVKM's Narsee Monjee Institute of Management Studies (NMIMS) - Deemed-to-be University",
+        "Mumbai - 400 056, India | Tel: (91-22) 42355555 | Email: enquiry@nmims.edu | Web: www.nmims.edu",
+    ]
+    for line in footer_lines:
+        elements.append(Paragraph(line, footer_style))
+
+    doc.build(elements)
+    pdf_buffer.seek(0)
+
+    return StreamingResponse(
+        pdf_buffer,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"inline; filename=invoice-{request_id[:8]}.pdf"},
+    )
 
 
 @router.post("/resubmit")
@@ -531,7 +676,6 @@ def resubmit_rejected_request(
         raise HTTPException(status_code=400, detail="Only rejected applications can be resubmitted")
 
     req_id = str(req["id"])
-    from datetime import datetime, timezone
     now = datetime.now(timezone.utc)
 
     # Build dynamic UPDATE for provided fields
@@ -557,9 +701,9 @@ def resubmit_rejected_request(
 
     # Always reset status back to pending payment approval (payment already done)
     updates.append("status = %s")
-    values.append("PENDING_PAYMENT_APPROVAL")
+    values.append("PAYMENT_APPROVED")
     updates.append("application_status = %s")
-    values.append("Payment Received")
+    values.append("Payment Approved")
     updates.append("rejection_reason = %s")
     values.append(None)
     updates.append("updated_at = %s")

@@ -1,5 +1,6 @@
 """Authentication routes."""
-from fastapi import APIRouter, Depends, HTTPException, status, Request
+from fastapi import APIRouter, Depends, HTTPException, status, Request, Form, UploadFile, File
+from typing import Optional
 import bcrypt as _bcrypt
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -120,13 +121,33 @@ def admin_login(request: Request, data: AdminLogin, conn=Depends(get_db)):
 
 
 @router.post("/agency/register")
-def agency_register(data: AgencyRegister, conn=Depends(get_db)):
-    """Register a new third-party agency."""
-    existing = execute_query(conn, "SELECT id FROM agencies WHERE contact_email = %s", (data.contact_email,), fetch_one=True)
+def agency_register(
+    legal_name: str = Form(...),
+    contact_first_name: str = Form(...),
+    contact_last_name: str = Form(...),
+    contact_email: str = Form(...),
+    contact_mobile: str = Form(...),
+    password: str = Form(...),
+    agency_type: Optional[str] = Form(None),
+    year_of_establishment: Optional[int] = Form(None),
+    registration_license_number: Optional[str] = Form(None),
+    country_of_registration: Optional[str] = Form("India"),
+    registered_address: Optional[str] = Form(None),
+    operational_address: Optional[str] = Form(None),
+    website_url: Optional[str] = Form(None),
+    gst_number: Optional[str] = Form(None),
+    pan_number: Optional[str] = Form(None),
+    contact_designation: Optional[str] = Form(None),
+    contact_alternate_phone: Optional[str] = Form(None),
+    id_proof: Optional[UploadFile] = File(None),
+    conn=Depends(get_db),
+):
+    """Register a new third-party agency with optional ID proof upload."""
+    existing = execute_query(conn, "SELECT id FROM agencies WHERE contact_email = %s", (contact_email,), fetch_one=True)
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
 
-    password_hash = bcrypt.hash(data.password)
+    password_hash = bcrypt.hash(password)
     agency = execute_query(
         conn,
         """INSERT INTO agencies (
@@ -138,15 +159,37 @@ def agency_register(data: AgencyRegister, conn=Depends(get_db)):
            ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,TRUE,'Pending',FALSE)
            RETURNING id, legal_name, contact_email, contact_first_name, contact_last_name, registration_status""",
         (
-            data.legal_name, data.agency_type, data.year_of_establishment,
-            data.registration_license_number, data.country_of_registration,
-            data.registered_address, data.operational_address, data.website_url,
-            data.gst_number, data.pan_number, data.contact_first_name,
-            data.contact_last_name, data.contact_designation, data.contact_email,
-            data.contact_mobile, data.contact_alternate_phone, password_hash,
+            legal_name, agency_type, year_of_establishment,
+            registration_license_number, country_of_registration,
+            registered_address, operational_address, website_url,
+            gst_number, pan_number, contact_first_name,
+            contact_last_name, contact_designation, contact_email,
+            contact_mobile, contact_alternate_phone, password_hash,
         ),
         fetch_one=True,
     )
+
+    # Save ID proof if provided
+    if id_proof and id_proof.filename:
+        import os, uuid as _uuid
+        from app.config import UPLOAD_DIR
+        ext = os.path.splitext(id_proof.filename or "file")[1]
+        stored_name = f"{_uuid.uuid4().hex}{ext}"
+        doc_dir = os.path.join(UPLOAD_DIR, "id_proofs")
+        os.makedirs(doc_dir, exist_ok=True)
+        file_path = os.path.join(doc_dir, stored_name)
+        contents = id_proof.file.read()
+        with open(file_path, "wb") as f:
+            f.write(contents)
+        execute_query(
+            conn,
+            """INSERT INTO attachments (agency_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type)
+               VALUES (%s, 'id_proof', %s, %s, %s, %s, %s, 'agency')""",
+            (str(agency["id"]), id_proof.filename, stored_name,
+             id_proof.content_type or "application/octet-stream",
+             len(contents), f"id_proofs/{stored_name}"),
+        )
+
     conn.commit()
 
     return {

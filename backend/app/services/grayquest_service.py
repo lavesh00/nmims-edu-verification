@@ -1,0 +1,179 @@
+"""GrayQuest Payment Gateway integration service.
+
+Handles:
+ - Creating payment applications (redirect-based flow)
+ - Fetching payment status
+ - Webhook IP verification
+"""
+
+import logging
+import uuid
+import httpx
+from typing import Optional
+
+from app.config import (
+    GQ_BASE_URL,
+    GQ_API_KEY,
+    GQ_AUTH_HEADER,
+    GQ_SLUG,
+    GQ_WEBHOOK_URL,
+    GQ_WEBHOOK_ALLOWED_IPS,
+    FRONTEND_URL,
+)
+
+logger = logging.getLogger(__name__)
+
+# ── Timeouts ────────────────────────────────────────────────
+_TIMEOUT = httpx.Timeout(30.0, connect=10.0)
+
+
+def _headers() -> dict:
+    return {
+        "GQ-API-Key": GQ_API_KEY,
+        "Authorization": GQ_AUTH_HEADER,
+        "Content-Type": "application/json",
+    }
+
+
+def generate_reference_id(verification_id: str) -> str:
+    """Deterministic but unique reference ID for GQ.
+    Format: NMIMS-<short-uuid>-<verification_id_prefix>
+    """
+    short = uuid.uuid4().hex[:8].upper()
+    return f"NMIMS-{short}-{verification_id[:8].upper()}"
+
+
+def create_payment_order(
+    *,
+    verification_id: str,
+    reference_id: str,
+    amount_rupees: float,
+    student_id: str,
+    student_first_name: str,
+    student_last_name: str,
+    customer_first_name: str,
+    customer_last_name: str,
+    customer_email: str,
+    customer_mobile: str,
+    programme_name: str = "",
+    school_name: str = "",
+    campus_name: str = "",
+    year_of_passing: str = "",
+    request_type: str = "Regular",
+) -> dict:
+    """Call GrayQuest API to create a payment application.
+
+    Returns the full GQ response dict on success.
+    Raises RuntimeError on failure.
+    """
+    url = f"{GQ_BASE_URL}/v1/pp/redirect/{GQ_SLUG}"
+
+    # Amount in rupees (whole number) — GQ expects integer or float in rupees
+    amount = round(amount_rupees)
+
+    payload = {
+        "student_id": student_id,
+        "reference_id": reference_id,
+        "customer_mobile": customer_mobile,
+        "fee_headers": {
+            "emi": 0,
+            "pg": amount,
+        },
+        "student_details": {
+            "student_first_name": student_first_name,
+            "student_last_name": student_last_name,
+        },
+        "customer_details": {
+            "customer_first_name": customer_first_name,
+            "customer_last_name": customer_last_name,
+            "customer_email": customer_email,
+        },
+        "notes": {
+            "app_description": f"NMIMS Verification Fee - {request_type}",
+            "notes_type": "Verification Fee",
+            "platform": "Web",
+        },
+        "udf_details": {
+            "udf_1": school_name,
+            "udf_2": campus_name,
+            "udf_3": programme_name,
+            "udf_4": f"Amount - {amount_rupees}",
+            "udf_5": year_of_passing,
+            "udf_6": request_type,
+            "udf_7": verification_id,
+        },
+        "redirection": {
+            "success_url": f"{FRONTEND_URL}/payment-success?ref={reference_id}&vid={verification_id}",
+            "error_url": f"{FRONTEND_URL}/payment-failure?ref={reference_id}&vid={verification_id}",
+        },
+    }
+
+    # Include webhook URL so GQ knows where to POST payment events
+    if GQ_WEBHOOK_URL:
+        webhook_endpoint = GQ_WEBHOOK_URL.rstrip("/")
+        if not webhook_endpoint.endswith("/api/payments/webhook"):
+            webhook_endpoint += "/api/payments/webhook"
+        payload["webhook_url"] = webhook_endpoint
+        logger.info("GQ webhook_url set to: %s", webhook_endpoint)
+
+    logger.info("Creating GQ payment order ref=%s amount=%s", reference_id, amount)
+
+    try:
+        with httpx.Client(timeout=_TIMEOUT) as client:
+            resp = client.post(url, json=payload, headers=_headers())
+            data = resp.json()
+    except httpx.HTTPError as exc:
+        logger.error("GQ API request failed: %s", exc)
+        raise RuntimeError(f"Payment gateway request failed: {exc}") from exc
+
+    if not data.get("success"):
+        msg = data.get("message", "Unknown GrayQuest error")
+        logger.error("GQ API returned error: %s | payload: %s", msg, data)
+        raise RuntimeError(f"Payment gateway error: {msg}")
+
+    logger.info("GQ order created: %s", data)
+    return data
+
+
+def fetch_payment_status(
+    *,
+    student_id: str,
+    order_code: str = "",
+    reference_id: str = "",
+) -> dict:
+    """Fetch payment status from GQ Status Fetch API.
+
+    At least student_id is required. Provide order_code or reference_id
+    for more specific results.
+    """
+    url = f"{GQ_BASE_URL}/v1/payments/fetch"
+
+    params = {"student_id": student_id}
+    if order_code:
+        params["order_code"] = order_code
+    if reference_id:
+        params["reference_id"] = reference_id
+
+    try:
+        with httpx.Client(timeout=_TIMEOUT) as client:
+            resp = client.get(url, params=params, headers=_headers())
+            data = resp.json()
+    except httpx.HTTPError as exc:
+        logger.error("GQ status fetch failed: %s", exc)
+        raise RuntimeError(f"Status fetch failed: {exc}") from exc
+
+    return data
+
+
+def verify_webhook_ip(source_ip: str) -> bool:
+    """Check if the incoming webhook request IP is allowed.
+
+    If no whitelist is configured, allows all IPs (staging mode).
+    """
+    if not GQ_WEBHOOK_ALLOWED_IPS:
+        logger.debug("No GQ webhook IP whitelist configured — allowing all (staging)")
+        return True
+    allowed = source_ip in GQ_WEBHOOK_ALLOWED_IPS
+    if not allowed:
+        logger.warning("Blocked GQ webhook from unauthorized IP: %s", source_ip)
+    return allowed

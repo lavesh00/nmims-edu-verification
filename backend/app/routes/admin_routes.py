@@ -53,6 +53,11 @@ def _build_request_out(conn, req: dict) -> dict:
 def get_all_requests(
     status: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
+    from_date: Optional[str] = Query(None),
+    to_date: Optional[str] = Query(None),
+    school_id: Optional[int] = Query(None),
+    student_number: Optional[str] = Query(None),
+    name: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
     limit: int = Query(50, ge=1, le=200),
     admin=Depends(get_current_admin),
@@ -72,6 +77,22 @@ def get_all_requests(
         )
         search_param = f"%{search}%"
         params.extend([search_param, search_param, search_param])
+
+    if from_date:
+        where_clauses.append("vr.created_at >= %s")
+        params.append(from_date)
+    if to_date:
+        where_clauses.append("vr.created_at <= %s")
+        params.append(to_date)
+    if school_id:
+        where_clauses.append("vr.school_id = %s")
+        params.append(school_id)
+    if student_number:
+        where_clauses.append("vr.student_number ILIKE %s")
+        params.append(f"%{student_number}%")
+    if name:
+        where_clauses.append("(vr.first_name ILIKE %s OR vr.last_name ILIKE %s)")
+        params.extend([f"%{name}%", f"%{name}%"])
 
     where_sql = " AND ".join(where_clauses) if where_clauses else "1=1"
 
@@ -660,24 +681,42 @@ def forward_for_review(
     admin=Depends(get_current_admin),
     conn=Depends(get_db),
 ):
-    """Forward verification request to reviewers."""
+    """Forward verification request to another admin for review."""
     now = datetime.now(timezone.utc)
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
     if not req:
         raise HTTPException(status_code=404, detail="Request not found")
 
+    # data.emails can be admin IDs (UUIDs) or email addresses
+    # If they look like UUIDs, resolve the first one as admin_id
+    admin_id_to_forward = None
+    email_list = data.emails
+
+    if email_list and len(email_list) == 1:
+        # Check if it's a UUID (admin ID)
+        try:
+            import uuid as _uuid
+            _uuid.UUID(email_list[0])
+            admin_id_to_forward = email_list[0]
+            # Get admin email for notification
+            target_admin = execute_query(conn, "SELECT email, full_name FROM admin_users WHERE id = %s", (admin_id_to_forward,), fetch_one=True)
+            if target_admin and target_admin.get("email"):
+                email_list = [target_admin["email"]]
+        except ValueError:
+            pass
+
     execute_query(
         conn,
         """UPDATE verification_requests
            SET status = 'IN_PROCESS', application_status = 'In Review',
-               forwarded_to = %s, forwarded_date = %s, updated_at = %s
+               forwarded_to = %s, forwarded_to_admin_id = %s, forwarded_date = %s, updated_at = %s
            WHERE id = %s""",
-        (data.emails, now, now, request_id),
+        (email_list, admin_id_to_forward, now, now, request_id),
     )
     conn.commit()
 
     send_forward_email(
-        data.emails,
+        email_list,
         f"{req['first_name']} {req['last_name']}",
         request_id,
         admin.get("full_name") or admin.get("username"),
@@ -685,6 +724,21 @@ def forward_for_review(
 
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
     return _build_request_out(conn, req)
+
+
+@router.get("/forwarded-requests")
+def get_forwarded_requests(admin=Depends(get_current_admin), conn=Depends(get_db)):
+    """Get requests forwarded to the current admin."""
+    admin_id = str(admin["id"])
+    rows = execute_query(
+        conn,
+        """SELECT * FROM verification_requests
+           WHERE forwarded_to_admin_id = %s AND status = 'IN_PROCESS'
+           ORDER BY forwarded_date DESC""",
+        (admin_id,),
+        fetch_all=True,
+    )
+    return {"requests": [_build_request_out(conn, r) for r in (rows or [])]}
 
 
 @router.post("/verification-requests/{request_id}/upload-document")
@@ -824,6 +878,11 @@ def get_reports(
             "transactionId": pay["transaction_id"] if pay else "",
             "bankDetails": pay["bank_details"] if pay else "",
             "paymentStatus": pay["payment_status"] if pay else "pending",
+            "gqApplicationCode": pay.get("gq_application_code", "") if pay else "",
+            "gqReferenceId": pay.get("gq_reference_id", "") if pay else "",
+            "gqBankReferenceId": pay.get("gq_bank_reference_id", "") if pay else "",
+            "invoiceNumber": pay.get("invoice_number", "") if pay else "",
+            "gqPaymentMethod": pay.get("gq_payment_method", "") if pay else "",
         })
 
     return {
@@ -879,9 +938,17 @@ def export_reports(
         "Date", "First Name", "Last Name", "SAP/Reg No", "School", "Campus",
         "Programme", "Year of Passing", "CGPA", "Request Type",
         "Amount Payable", "Status", "Application Status",
+        "GQ Application Code", "GQ Reference ID", "Invoice Number",
+        "GQ Bank Reference", "Transaction ID", "Payment Method",
     ])
 
     for r in (rows or []):
+        pay = execute_query(
+            conn,
+            "SELECT * FROM payments WHERE verification_id = %s ORDER BY created_at DESC LIMIT 1",
+            (str(r["id"]),),
+            fetch_one=True,
+        )
         writer.writerow([
             str(r["created_at"])[:10] if r["created_at"] else "",
             r["first_name"], r["last_name"], r["student_number"],
@@ -889,6 +956,12 @@ def export_reports(
             r.get("programme_name") or "", r.get("year_of_passing") or "",
             r.get("cgpa") or "", r["request_type"],
             float(r["amount_payable"]), r["status"], r["application_status"],
+            pay.get("gq_application_code", "") if pay else "",
+            pay.get("gq_reference_id", "") if pay else "",
+            pay.get("invoice_number", "") if pay else "",
+            pay.get("gq_bank_reference_id", "") if pay else "",
+            pay.get("transaction_id", "") if pay else "",
+            pay.get("gq_payment_method", "") if pay else "",
         ])
 
     output.seek(0)
@@ -972,6 +1045,90 @@ def delete_agency(agency_id: str, admin=Depends(get_current_admin), conn=Depends
     execute_query(conn, "DELETE FROM agencies WHERE id = %s", (agency_id,))
     conn.commit()
     return {"message": "Agency deleted successfully"}
+
+
+@router.get("/agencies/{agency_id}")
+def get_agency_detail(agency_id: str, admin=Depends(get_current_admin), conn=Depends(get_db)):
+    """Get full agency details including ID proof attachment."""
+    agency = execute_query(conn, "SELECT * FROM agencies WHERE id = %s", (agency_id,), fetch_one=True)
+    if not agency:
+        raise HTTPException(status_code=404, detail="Agency not found")
+
+    # Get ID proof attachment
+    id_proof = execute_query(
+        conn,
+        "SELECT * FROM attachments WHERE agency_id = %s AND file_category = 'id_proof' ORDER BY created_at DESC LIMIT 1",
+        (agency_id,),
+        fetch_one=True,
+    )
+
+    return {
+        "id": str(agency["id"]),
+        "legalName": agency["legal_name"],
+        "agencyType": agency["agency_type"],
+        "yearOfEstablishment": agency.get("year_of_establishment"),
+        "registrationLicenseNumber": agency.get("registration_license_number"),
+        "countryOfRegistration": agency.get("country_of_registration"),
+        "registeredAddress": agency.get("registered_address"),
+        "operationalAddress": agency.get("operational_address"),
+        "websiteUrl": agency.get("website_url"),
+        "gstNumber": agency.get("gst_number"),
+        "panNumber": agency.get("pan_number"),
+        "contactFirstName": agency["contact_first_name"],
+        "contactLastName": agency["contact_last_name"],
+        "contactDesignation": agency.get("contact_designation"),
+        "contactEmail": agency["contact_email"],
+        "contactMobile": agency["contact_mobile"],
+        "contactAlternatePhone": agency.get("contact_alternate_phone"),
+        "registrationStatus": agency["registration_status"],
+        "isActive": agency["is_active"],
+        "rejectionRemarks": agency.get("rejection_remarks"),
+        "createdAt": str(agency["created_at"]) if agency.get("created_at") else None,
+        "idProof": {
+            "id": str(id_proof["id"]),
+            "originalName": id_proof["original_name"],
+            "mimeType": id_proof["mime_type"],
+            "fileSize": id_proof["file_size"],
+        } if id_proof else None,
+    }
+
+
+@router.patch("/agencies/{agency_id}/update")
+def update_agency(agency_id: str, data: Dict[str, Any] = Body(...), admin=Depends(get_current_admin), conn=Depends(get_db)):
+    """Admin can modify agency details before approval."""
+    agency = execute_query(conn, "SELECT id FROM agencies WHERE id = %s", (agency_id,), fetch_one=True)
+    if not agency:
+        raise HTTPException(status_code=404, detail="Agency not found")
+
+    allowed_fields = {
+        "legal_name", "agency_type", "year_of_establishment", "registration_license_number",
+        "country_of_registration", "registered_address", "operational_address", "website_url",
+        "gst_number", "pan_number", "contact_first_name", "contact_last_name",
+        "contact_designation", "contact_email", "contact_mobile", "contact_alternate_phone",
+    }
+
+    updates = []
+    params = []
+    for key, value in data.items():
+        if key in allowed_fields:
+            updates.append(f"{key} = %s")
+            params.append(value)
+
+    if not updates:
+        raise HTTPException(status_code=400, detail="No valid fields to update")
+
+    now = datetime.now(timezone.utc)
+    updates.append("updated_at = %s")
+    params.append(now)
+    params.append(agency_id)
+
+    execute_query(
+        conn,
+        f"UPDATE agencies SET {', '.join(updates)} WHERE id = %s",
+        params,
+    )
+    conn.commit()
+    return {"message": "Agency updated successfully"}
 
 
 # ============================================================

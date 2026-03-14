@@ -32,3 +32,8 @@ Thumbs.db
 
 # Lock files (keep package-lock.json if present)
 *.lockb
+
+# ngrok
+ngrok.exe
+ngrok.zip
+ngrok-dir/

@@ -207,28 +207,18 @@ const ThirdPartyApplyPage = () => {
       const verificationId = createRes.id || createRes.verificationId;
       setCreatedRequestId(verificationId);
 
-      // Initiate payment
+      // Initiate GrayQuest payment and redirect
       const paymentRes = await paymentApi.initiate({
         verificationId,
-        paymentMethod: "payment_gateway",
-      });
-
-      // Simulate payment callback (successful)
-      const txnId = paymentRes.transactionId || `TXN-${Date.now()}`;
-      await paymentApi.callback({
-        verificationId,
-        transactionId: txnId,
-        status: "completed",
-        bankDetails: "Payment Gateway",
       });
 
       toast({
-        title: "Payment Successful",
-        description: "Payment has been received and forwarded to the Accounts Department for validation.",
+        title: "Redirecting to Payment",
+        description: "You will be redirected to the payment gateway...",
       });
 
-      setShowPaymentModal(false);
-      navigate("/third-party/dashboard");
+      // Redirect to GrayQuest payment page
+      window.location.href = paymentRes.redirect_url;
     } catch (err: any) {
       toast({
         title: "Error",

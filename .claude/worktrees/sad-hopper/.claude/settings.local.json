@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//c/Users/asus/Desktop/nmims-edu-verification/frontend/**)",
+      "Bash(npx vite build)"
+    ]
+  }
+}

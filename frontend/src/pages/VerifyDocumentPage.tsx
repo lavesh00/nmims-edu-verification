@@ -13,10 +13,7 @@ const MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024;
 
 const VerifyDocumentPage = () => {
   const navigate = useNavigate();
-  const [showPaymentModal, setShowPaymentModal] = useState(false);
-  const [submittedRequest, setSubmittedRequest] = useState<any>(null);
   const [loading, setLoading] = useState(false);
-  const [payingLoading, setPayingLoading] = useState(false);
 
   // Master data from API
   const [schools, setSchools] = useState<any[]>([]);
@@ -104,6 +101,7 @@ const VerifyDocumentPage = () => {
 
     setLoading(true);
     try {
+      // Step 1: Submit the verification request
       const formData = new FormData();
       formData.append("first_name", firstName);
       formData.append("last_name", lastName);
@@ -122,40 +120,25 @@ const VerifyDocumentPage = () => {
       formData.append("degree_certificate", degreeCertificateFile);
       formData.append("marksheet", marksheetFile);
 
-      // Use PUBLIC endpoint - no auth required
       const result = await verificationApi.createPublic(formData);
-      setSubmittedRequest(result);
-      setShowPaymentModal(true);
-      toast({ title: "Application Submitted", description: "Proceed with payment to complete your request." });
-    } catch (err: any) {
-      toast({ title: "Submission Failed", description: err.message || "Could not submit application", variant: "destructive" });
-    } finally {
-      setLoading(false);
-    }
-  };
 
-  const handlePaymentComplete = async () => {
-    if (!submittedRequest) return;
-    setPayingLoading(true);
-    try {
-      await paymentApi.initiatePublic({ verificationId: submittedRequest.id, paymentMethod: "Card" });
-      await paymentApi.callbackPublic({
-        verificationId: submittedRequest.id,
-        transactionId: `TXN-${submittedRequest.id.substring(0, 8).toUpperCase()}`,
-        status: "completed",
-        bankDetails: "Payment Gateway",
+      toast({ title: "Application Submitted", description: "Redirecting to payment gateway..." });
+
+      // Step 2: Create GrayQuest payment order and redirect
+      const paymentResult = await paymentApi.initiatePublic({
+        verificationId: result.id,
       });
-      setShowPaymentModal(false);
-      toast({ title: "Payment Successful", description: "Your verification request has been received." });
-      // Store tracking info and navigate to success
-      sessionStorage.setItem("trackingNumber", submittedRequest.trackingNumber);
+
+      // Store info for when user returns from payment
+      sessionStorage.setItem("trackingNumber", result.trackingNumber);
       sessionStorage.setItem("trackingEmail", receiverEmail);
-      sessionStorage.setItem("submittedRequestId", submittedRequest.id);
-      navigate("/verification-success");
+      sessionStorage.setItem("submittedRequestId", result.id);
+
+      // Redirect to GrayQuest payment page
+      window.location.href = paymentResult.redirect_url;
     } catch (err: any) {
-      toast({ title: "Payment Failed", description: err.message || "Payment could not be processed", variant: "destructive" });
-    } finally {
-      setPayingLoading(false);
+      toast({ title: "Submission Failed", description: err.message || "Could not process your request", variant: "destructive" });
+      setLoading(false);
     }
   };
 
@@ -302,49 +285,6 @@ const VerifyDocumentPage = () => {
           </div>
         </div>
       </main>
-
-      {/* Payment Modal */}
-      {showPaymentModal && submittedRequest && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-lg shadow-lg max-w-md w-full p-8">
-            <div className="text-center mb-6">
-              <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto mb-4"><span className="text-2xl">&#128179;</span></div>
-              <h2 className="text-2xl font-bold">Payment Required</h2>
-            </div>
-            <div className="bg-muted p-4 rounded mb-6 space-y-2">
-              <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Base Amount:</span>
-                <span className="font-medium">Rs. {submittedRequest.baseAmount}/-</span>
-              </div>
-              <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">GST (18%):</span>
-                <span className="font-medium">Rs. {submittedRequest.gstAmount}/-</span>
-              </div>
-              <div className="border-t pt-2 flex justify-between">
-                <span className="font-semibold">Total Payable:</span>
-                <span className="font-bold text-lg text-primary">Rs. {submittedRequest.amountPayable}/-</span>
-              </div>
-            </div>
-            <div className="mb-6">
-              <p className="text-sm text-foreground mb-3">Select Payment Method:</p>
-              <div className="space-y-2">
-                {["Card", "UPI/QR Code", "Netbanking", "Wallet", "Pay Later"].map((method) => (
-                  <label key={method} className="flex items-center p-2 border rounded cursor-pointer hover:bg-muted">
-                    <input type="radio" name="payment" defaultChecked={method === "Card"} className="mr-3" />
-                    <span className="text-sm font-medium">{method}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-            <div className="flex gap-3">
-              <button onClick={() => setShowPaymentModal(false)} className="flex-1 btn-secondary">Cancel</button>
-              <button onClick={handlePaymentComplete} disabled={payingLoading} className="flex-1 btn-primary">
-                {payingLoading ? "Processing..." : "Pay Now"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       <PortalFooter />
     </div>
