@@ -16,13 +16,16 @@ const AdminVerificationPage = () => {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [action, setAction] = useState<"approved" | "not-approved" | "forward" | null>(null);
-  const [forwardEmails, setForwardEmails] = useState<string>("");
+  const [selectedAdminId, setSelectedAdminId] = useState<string>("");
   const [rejectionReason, setRejectionReason] = useState<string>("");
+  const [approvalFile, setApprovalFile] = useState<File | null>(null);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [admins, setAdmins] = useState<any[]>([]);
 
   useEffect(() => {
     if (!id) return;
     fetchRequest();
+    fetchAdmins();
   }, [id]);
 
   const fetchRequest = async () => {
@@ -38,6 +41,15 @@ const AdminVerificationPage = () => {
       });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchAdmins = async () => {
+    try {
+      const res = await adminApi.getAdmins();
+      setAdmins(res.admins || res || []);
+    } catch (err: any) {
+      // Silently fail - forward option just won't have admins
     }
   };
 
@@ -83,11 +95,23 @@ const AdminVerificationPage = () => {
 
     try {
       if (action === "approved") {
-        await adminApi.approveVerification(id);
+        if (!approvalFile) {
+          toast({
+            title: "Missing Document",
+            description: "Please upload a verification document before approving.",
+            variant: "destructive",
+          });
+          setSubmitting(false);
+          return;
+        }
+
+        const formData = new FormData();
+        formData.append("document", approvalFile);
+        await adminApi.approveVerification(id, formData);
 
         toast({
           title: "Verification Approved",
-          description: `Confirmation document generated! Email sent to ${request.receiverEmail || "the applicant"}.`,
+          description: `Verification document uploaded! Email sent to ${request.receiverEmail || "the applicant"}.`,
         });
 
         navigate("/admin/dashboard");
@@ -111,39 +135,28 @@ const AdminVerificationPage = () => {
 
         navigate("/admin/dashboard");
       } else if (action === "forward") {
-        if (!forwardEmails.trim()) {
+        if (!selectedAdminId) {
           toast({
-            title: "Missing Reviewer Emails",
-            description: "Please enter at least one email address to forward the request.",
+            title: "Missing Reviewer",
+            description: "Please select an admin to forward the request to.",
             variant: "destructive",
           });
           setSubmitting(false);
           return;
         }
 
-        const emailList = forwardEmails
-          .split(";")
-          .map((email) => email.trim())
-          .filter((email) => email.length > 0);
+        await adminApi.forwardForReview(id, { admin_ids: [selectedAdminId] });
 
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        const invalidEmails = emailList.filter((email) => !emailRegex.test(email));
-
-        if (invalidEmails.length > 0) {
-          toast({
-            title: "Invalid Email Format",
-            description: `Invalid emails: ${invalidEmails.join(", ")}`,
-            variant: "destructive",
-          });
-          setSubmitting(false);
-          return;
-        }
-
-        await adminApi.forwardForReview(id, emailList);
+        const selectedAdmin = admins.find(
+          (a: any) => String(a.id || a._id) === selectedAdminId
+        );
+        const adminLabel = selectedAdmin
+          ? selectedAdmin.full_name || selectedAdmin.username || selectedAdmin.email
+          : selectedAdminId;
 
         toast({
           title: "Forwarded for Review",
-          description: `Request forwarded to ${emailList.length} reviewer(s): ${emailList.join(", ")}`,
+          description: `Request forwarded to ${adminLabel}.`,
         });
 
         navigate("/admin/dashboard");
@@ -156,6 +169,21 @@ const AdminVerificationPage = () => {
       });
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const formatDate = (dateStr: string | undefined) => {
+    if (!dateStr) return "N/A";
+    try {
+      return new Date(dateStr).toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch {
+      return dateStr;
     }
   };
 
@@ -177,6 +205,7 @@ const AdminVerificationPage = () => {
 
   // Build attachment links
   const attachments = request.attachments || [];
+  const payment = request.payment || {};
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
@@ -200,29 +229,123 @@ const AdminVerificationPage = () => {
                 <td>Education Verification Confirmation</td>
               </tr>
               <tr>
-                <td className="font-medium">Name:</td>
-                <td>{request.firstName} {request.lastName}</td>
+                <td className="font-medium">Request Type:</td>
+                <td>{request.requestType || "N/A"}</td>
               </tr>
               <tr>
-                <td className="font-medium">Passing Year / Department:</td>
-                <td>
-                  {request.yearOfPassing} / {request.programmeName}
-                </td>
+                <td className="font-medium">School Name:</td>
+                <td>{request.schoolName || "N/A"}</td>
               </tr>
               <tr>
-                <td className="font-medium">Student ID:</td>
-                <td>{request.studentNumber}</td>
+                <td className="font-medium">Campus Name:</td>
+                <td>{request.campusName || "N/A"}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">Programme Name:</td>
+                <td>{request.programmeName || "N/A"}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">Year of Passing:</td>
+                <td>{request.yearOfPassing || "N/A"}</td>
               </tr>
               <tr>
                 <td className="font-medium">CGPA:</td>
-                <td>{request.cgpa}</td>
+                <td>{request.cgpa || "N/A"}</td>
               </tr>
               <tr>
-                <td className="font-medium">Receiver Number / Email:</td>
-                <td>
-                  <div>{request.contactNumber || "N/A"}</div>
-                  <div>{request.receiverEmail || "N/A"}</div>
-                </td>
+                <td className="font-medium">Student SAP/Registration Number:</td>
+                <td>{request.studentNumber || "N/A"}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">Institute:</td>
+                <td>{request.institute || "N/A"}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">First Name:</td>
+                <td>{request.firstName || "N/A"}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">Last Name:</td>
+                <td>{request.lastName || "N/A"}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">Contact Number:</td>
+                <td>{request.contactNumber || "N/A"}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">Receiver Email:</td>
+                <td>{request.receiverEmail || "N/A"}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">Requested By:</td>
+                <td>{request.requesterType || "N/A"}</td>
+              </tr>
+              {request.requesterType === "agency" && (
+                <tr>
+                  <td className="font-medium">Agency Name:</td>
+                  <td>{request.agencyName || "N/A"}</td>
+                </tr>
+              )}
+              <tr>
+                <td className="font-medium">Amount Payable:</td>
+                <td>{request.amountPayable != null ? `Rs. ${request.amountPayable}` : "N/A"}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">Status:</td>
+                <td>{request.status || "N/A"}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">Created Date:</td>
+                <td>{formatDate(request.createdAt || request.created_at)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        {/* Payment Information */}
+        <div className="table-wrapper mb-8">
+          <h3 className="font-medium mb-3">Payment Information</h3>
+          <table className="portal-table">
+            <tbody>
+              <tr>
+                <td className="font-medium bg-muted/50 w-1/3">Payment Status:</td>
+                <td>{payment.status || request.paymentStatus || "N/A"}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">Amount Paid:</td>
+                <td>{payment.amount != null ? `Rs. ${payment.amount}` : (request.amountPayable != null ? `Rs. ${request.amountPayable}` : "N/A")}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">GQ Application Code:</td>
+                <td>{payment.gqApplicationCode || "N/A"}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">GQ Order Code:</td>
+                <td>{payment.gqOrderCode || "N/A"}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">GQ Reference ID:</td>
+                <td>{payment.gqReferenceId || "N/A"}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">GQ Bank Reference ID:</td>
+                <td>{payment.gqBankReferenceId || "N/A"}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">GQ Payment Method:</td>
+                <td>{payment.gqPaymentMethod || "N/A"}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">GQ Payment Code:</td>
+                <td>{payment.gqPaymentCode || "N/A"}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">Invoice Number:</td>
+                <td>{payment.invoiceNumber || "N/A"}</td>
+              </tr>
+              <tr>
+                <td className="font-medium">Transaction ID:</td>
+                <td>{payment.transactionId || payment.mihpayid || "N/A"}</td>
               </tr>
             </tbody>
           </table>
@@ -307,7 +430,7 @@ const AdminVerificationPage = () => {
                 className="mr-3"
               />
               <label htmlFor="approved" className="cursor-pointer font-medium">
-                Approved - Generate Confirmation Document
+                Approved - Upload Verification Document
               </label>
             </div>
             <div className="flex items-center">
@@ -341,6 +464,27 @@ const AdminVerificationPage = () => {
           </div>
         </div>
 
+        {/* Approval File Upload Section */}
+        {action === "approved" && (
+          <div className="form-section border-l-4 border-l-green-600">
+            <label className="form-label">Upload Verification Document:</label>
+            <input
+              type="file"
+              className="form-input"
+              accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+              onChange={(e) => setApprovalFile(e.target.files?.[0] || null)}
+            />
+            {approvalFile && (
+              <p className="text-xs text-muted-foreground mt-2">
+                Selected: {approvalFile.name}
+              </p>
+            )}
+            <p className="text-xs text-muted-foreground mt-2">
+              Upload the verification document. It will be shared with the applicant via email.
+            </p>
+          </div>
+        )}
+
         {/* Rejection Reason Section */}
         {action === "not-approved" && (
           <div className="form-section border-l-4 border-l-destructive">
@@ -358,19 +502,24 @@ const AdminVerificationPage = () => {
           </div>
         )}
 
-        {/* Forward Email Section */}
+        {/* Forward Admin Selection Section */}
         {action === "forward" && (
           <div className="form-section border-l-4 border-l-primary">
-            <label className="form-label">Email addresses (semicolon separated if multiple):</label>
-            <textarea
-              value={forwardEmails}
-              onChange={(e) => setForwardEmails(e.target.value)}
-              placeholder="reviewer1@nmims.edu; reviewer2@nmims.edu; reviewer3@nmims.edu"
-              className="form-textarea"
-              rows={3}
-            />
+            <label className="form-label">Select Admin to Forward To:</label>
+            <select
+              value={selectedAdminId}
+              onChange={(e) => setSelectedAdminId(e.target.value)}
+              className="form-input"
+            >
+              <option value="">-- Select an admin --</option>
+              {admins.map((admin: any) => (
+                <option key={admin.id || admin._id} value={String(admin.id || admin._id)}>
+                  {admin.full_name || admin.username} {admin.email ? `(${admin.email})` : ""}
+                </option>
+              ))}
+            </select>
             <p className="text-xs text-muted-foreground mt-2">
-              Enter multiple email addresses separated by semicolons (;)
+              Select an admin user to forward this request for review.
             </p>
           </div>
         )}
@@ -388,7 +537,7 @@ const AdminVerificationPage = () => {
 
         {/* Note at bottom */}
         <p className="text-center text-sm text-muted-foreground mt-6">
-          Confirmation/Rejection documents are automatically generated with student details
+          Admin uploads verification document manually, which is shared with the applicant via email
         </p>
         <p className="text-center text-sm text-muted-foreground mt-2">
           Student will receive approval/rejection document on their registered email ID

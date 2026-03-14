@@ -7,6 +7,7 @@ Handles:
 """
 
 import logging
+import re
 import uuid
 import httpx
 from typing import Optional
@@ -33,6 +34,24 @@ def _headers() -> dict:
         "Authorization": GQ_AUTH_HEADER,
         "Content-Type": "application/json",
     }
+
+
+def _sanitize_name(name: str) -> str:
+    """Strip non-alphabetic characters from names for GQ validation."""
+    cleaned = re.sub(r"[^a-zA-Z\s]", "", name).strip()
+    return cleaned if cleaned else "NA"
+
+
+def _sanitize_mobile(mobile: str) -> str:
+    """Clean mobile number to digits only, ensure 10 digits for Indian numbers."""
+    digits = re.sub(r"\D", "", mobile)
+    # Remove leading country code (91) if present and number is > 10 digits
+    if len(digits) > 10 and digits.startswith("91"):
+        digits = digits[2:]
+    # If still not 10 digits, pad or truncate
+    if len(digits) > 10:
+        digits = digits[-10:]
+    return digits if len(digits) >= 10 else "9999999999"
 
 
 def generate_reference_id(verification_id: str) -> str:
@@ -70,6 +89,13 @@ def create_payment_order(
 
     # Amount in rupees (whole number) — GQ expects integer or float in rupees
     amount = round(amount_rupees)
+
+    # Sanitize names (alphabets only) and mobile (digits only) for GQ validation
+    student_first_name = _sanitize_name(student_first_name)
+    student_last_name = _sanitize_name(student_last_name)
+    customer_first_name = _sanitize_name(customer_first_name)
+    customer_last_name = _sanitize_name(customer_last_name)
+    customer_mobile = _sanitize_mobile(customer_mobile)
 
     payload = {
         "student_id": student_id,

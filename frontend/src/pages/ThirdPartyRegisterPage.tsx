@@ -53,6 +53,7 @@ const ThirdPartyRegisterPage = () => {
     websiteUrl: "",
     gstNumber: "",
     panNumber: "",
+    idProof: null as File | null,
     contactFirstName: "",
     contactLastName: "",
     contactDesignation: "",
@@ -95,6 +96,14 @@ const ThirdPartyRegisterPage = () => {
       });
       return;
     }
+    if (!formData.idProof) {
+      toast({
+        title: "Error",
+        description: "Please upload an ID proof document",
+        variant: "destructive",
+      });
+      return;
+    }
 
     setLoading(true);
     try {
@@ -116,6 +125,7 @@ const ThirdPartyRegisterPage = () => {
         contactMobile: formData.contactMobile,
         contactAlternatePhone: formData.contactAlternatePhone || undefined,
         password: formData.password,
+        idProof: formData.idProof || undefined,
       });
 
       toast({
@@ -250,6 +260,26 @@ const ThirdPartyRegisterPage = () => {
                 onChange={(e) => handleInputChange("panNumber", e.target.value)}
                 placeholder="AAAAA0000A"
               />
+            </div>
+          </div>
+
+          {/* Identity Proof */}
+          <h3 className="font-semibold mb-4 text-base">Identity Proof</h3>
+          <div className="grid md:grid-cols-2 gap-4 mb-6">
+            <div className="md:col-span-2">
+              <label className="form-label">Upload ID Proof *</label>
+              <input
+                type="file"
+                className="form-input"
+                accept=".pdf,.jpg,.jpeg,.png"
+                onChange={(e) => {
+                  const file = e.target.files?.[0] || null;
+                  setFormData(prev => ({ ...prev, idProof: file }));
+                }}
+              />
+              <p className="text-xs text-muted-foreground mt-1">
+                Accepted formats: PDF, JPG, JPEG, PNG
+              </p>
             </div>
           </div>
 

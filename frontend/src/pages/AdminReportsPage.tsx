@@ -134,7 +134,7 @@ const AdminReportsPage = () => {
                 <option value="">All</option>
                 <option value="COMPLETED">Completed</option>
                 <option value="IN_PROCESS">In Process</option>
-                <option value="PENDING_PAYMENT_APPROVAL">Pending</option>
+                <option value="PAYMENT_APPROVED">Pending</option>
                 <option value="REJECTED">Rejected</option>
               </select>
             </div>
@@ -184,6 +184,9 @@ const AdminReportsPage = () => {
                     <th>Total Payment Received</th>
                     <th>Bank Details</th>
                     <th>Transaction ID</th>
+                    <th>GQ Application Code</th>
+                    <th>GQ Reference ID</th>
+                    <th>Invoice Number</th>
                     <th>Application Status</th>
                     <th>Completion Date</th>
                     <th>Status</th>
@@ -206,6 +209,9 @@ const AdminReportsPage = () => {
                       <td>Rs. {report.totalPaymentReceived ?? report.amountPayable ?? 0}/-</td>
                       <td>{report.bankDetails || "-"}</td>
                       <td>{report.transactionId || "-"}</td>
+                      <td>{report.gqApplicationCode || "-"}</td>
+                      <td>{report.gqReferenceId || "-"}</td>
+                      <td>{report.invoiceNumber || "-"}</td>
                       <td>{report.applicationStatus || "Pending"}</td>
                       <td>{formatDate(report.completionDate || "")}</td>
                       <td>
@@ -215,7 +221,7 @@ const AdminReportsPage = () => {
                   ))}
                   {reports.length === 0 && (
                     <tr>
-                      <td colSpan={17} className="text-center py-8 text-muted-foreground">
+                      <td colSpan={20} className="text-center py-8 text-muted-foreground">
                         No reports found
                       </td>
                     </tr>
