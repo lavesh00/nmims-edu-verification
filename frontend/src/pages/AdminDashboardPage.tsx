@@ -466,7 +466,7 @@ const AdminDashboardPage = () => {
           <>
             <h1 className="text-2xl font-bold mb-8">Agency Management</h1>
             {agenciesLoading ? (
-              <TableSkeleton rows={5} cols={7} />
+              <TableSkeleton rows={5} cols={9} />
             ) : (
               <div className="table-wrapper">
                 <table className="portal-table">
@@ -477,6 +477,8 @@ const AdminDashboardPage = () => {
                       <th>Type</th>
                       <th>Contact</th>
                       <th>Email</th>
+                      <th>Requests</th>
+                      <th>Approved</th>
                       <th>Status</th>
                       <th>Action</th>
                     </tr>
@@ -494,6 +496,8 @@ const AdminDashboardPage = () => {
                           <td>{a.agencyType || a.agency_type || "-"}</td>
                           <td>{a.contactFirstName || a.contact_first_name} {a.contactLastName || a.contact_last_name}</td>
                           <td>{a.contactEmail || a.contact_email}</td>
+                          <td className="text-center font-medium">{a.totalRequests || 0}</td>
+                          <td className="text-center font-medium">{a.approvedRequests || 0}</td>
                           <td>
                             <span className={isApproved ? "status-completed" : isRejected ? "status-rejected" : "status-pending"}>
                               {status}
@@ -542,7 +546,7 @@ const AdminDashboardPage = () => {
                       );
                     })}
                     {agencies.length === 0 && (
-                      <tr><td colSpan={7} className="text-center py-8 text-muted-foreground">No agencies found</td></tr>
+                      <tr><td colSpan={9} className="text-center py-8 text-muted-foreground">No agencies found</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -715,6 +719,35 @@ const AdminDashboardPage = () => {
                                 <p className="text-sm text-muted-foreground mt-1">No ID proof uploaded</p>
                               )}
                             </div>
+
+                            {/* Verification Request Stats */}
+                            {selectedAgency.requestStats && (
+                              <div className="pt-4 border-t">
+                                <label className="form-label font-semibold">Verification Request Statistics</label>
+                                <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mt-2">
+                                  <div className="bg-blue-50 rounded-lg p-3 text-center">
+                                    <p className="text-2xl font-bold text-blue-700">{selectedAgency.requestStats.totalRequests}</p>
+                                    <p className="text-xs text-blue-600">Total Requests</p>
+                                  </div>
+                                  <div className="bg-green-50 rounded-lg p-3 text-center">
+                                    <p className="text-2xl font-bold text-green-700">{selectedAgency.requestStats.approved}</p>
+                                    <p className="text-xs text-green-600">Approved</p>
+                                  </div>
+                                  <div className="bg-red-50 rounded-lg p-3 text-center">
+                                    <p className="text-2xl font-bold text-red-700">{selectedAgency.requestStats.rejected}</p>
+                                    <p className="text-xs text-red-600">Rejected</p>
+                                  </div>
+                                  <div className="bg-yellow-50 rounded-lg p-3 text-center">
+                                    <p className="text-2xl font-bold text-yellow-700">{selectedAgency.requestStats.inProcess}</p>
+                                    <p className="text-xs text-yellow-600">In Process</p>
+                                  </div>
+                                  <div className="bg-purple-50 rounded-lg p-3 text-center">
+                                    <p className="text-2xl font-bold text-purple-700">{selectedAgency.requestStats.pendingReview}</p>
+                                    <p className="text-xs text-purple-600">Pending Review</p>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
 
                             {isEditing && (
                               <div className="flex gap-3 pt-4 border-t">

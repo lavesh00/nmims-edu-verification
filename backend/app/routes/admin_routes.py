@@ -999,10 +999,16 @@ def export_reports(
 
 @router.get("/agencies")
 def get_agencies(admin=Depends(get_current_admin), conn=Depends(get_db)):
-    """List all agency registrations."""
+    """List all agency registrations with request counts."""
     rows = execute_query(
         conn,
-        "SELECT * FROM agencies ORDER BY created_at DESC",
+        """SELECT a.*,
+            COUNT(vr.id) FILTER (WHERE vr.status != 'PENDING_PAYMENT') AS total_requests,
+            COUNT(vr.id) FILTER (WHERE vr.status = 'COMPLETED') AS approved_requests
+        FROM agencies a
+        LEFT JOIN verification_requests vr ON vr.agency_id = a.id
+        GROUP BY a.id
+        ORDER BY a.created_at DESC""",
         fetch_all=True,
     )
     return {
@@ -1022,6 +1028,8 @@ def get_agencies(admin=Depends(get_current_admin), conn=Depends(get_db)):
                 "panNumber": r.get("pan_number"),
                 "websiteUrl": r.get("website_url"),
                 "yearOfEstablishment": r.get("year_of_establishment"),
+                "totalRequests": r["total_requests"],
+                "approvedRequests": r["approved_requests"],
             }
             for r in (rows or [])
         ]
@@ -1083,6 +1091,20 @@ def get_agency_detail(agency_id: str, admin=Depends(get_current_admin), conn=Dep
         fetch_one=True,
     )
 
+    # Get verification request stats for this agency
+    stats = execute_query(
+        conn,
+        """SELECT
+            COUNT(*) FILTER (WHERE status != 'PENDING_PAYMENT') AS total_requests,
+            COUNT(*) FILTER (WHERE status = 'COMPLETED') AS approved,
+            COUNT(*) FILTER (WHERE status = 'REJECTED') AS rejected,
+            COUNT(*) FILTER (WHERE status = 'IN_PROCESS') AS in_process,
+            COUNT(*) FILTER (WHERE status = 'PAYMENT_APPROVED') AS pending_review
+        FROM verification_requests WHERE agency_id = %s""",
+        (agency_id,),
+        fetch_one=True,
+    )
+
     return {
         "id": str(agency["id"]),
         "legalName": agency["legal_name"],
@@ -1111,6 +1133,13 @@ def get_agency_detail(agency_id: str, admin=Depends(get_current_admin), conn=Dep
             "mimeType": id_proof["mime_type"],
             "fileSize": id_proof["file_size"],
         } if id_proof else None,
+        "requestStats": {
+            "totalRequests": stats["total_requests"] if stats else 0,
+            "approved": stats["approved"] if stats else 0,
+            "rejected": stats["rejected"] if stats else 0,
+            "inProcess": stats["in_process"] if stats else 0,
+            "pendingReview": stats["pending_review"] if stats else 0,
+        },
     }
 
 
