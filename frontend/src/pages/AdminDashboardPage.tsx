@@ -10,6 +10,14 @@ import StatusBadge from "@/components/StatusBadge";
 import { TableSkeleton } from "@/components/LoadingSkeleton";
 import EmptyState from "@/components/EmptyState";
 import { formatDate as sharedFormatDate } from "@/lib/statusUtils";
+import { KPICardsGrid } from "@/components/admin/KPICards";
+import {
+  DailyTrendChart,
+  StatusDistributionChart,
+  PendingVsCompletedChart,
+} from "@/components/admin/AnalyticsCharts";
+import DaysSelector from "@/components/admin/DaysSelector";
+import PendingByDaysWidget from "@/components/admin/PendingByDaysWidget";
 
 type TabType = "verifications" | "agencies" | "admins" | "users";
 
@@ -35,7 +43,16 @@ const AdminDashboardPage = () => {
   const [users, setUsers] = useState<any[]>([]);
   const [usersLoading, setUsersLoading] = useState(false);
 
-  useEffect(() => { fetchVerificationRequests(); }, []);
+  // Analytics
+  const [analytics, setAnalytics] = useState<any>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [pendingByDays, setPendingByDays] = useState<any>(null);
+  const [selectedDays, setSelectedDays] = useState(30);
+
+  useEffect(() => { 
+    fetchVerificationRequests();
+    fetchAnalyticsData(30);
+  }, []);
 
   useEffect(() => {
     if (activeTab === "agencies") fetchAgencies();
@@ -81,6 +98,25 @@ const AdminDashboardPage = () => {
     } catch (err: any) {
       toast({ title: "Error", description: err.message || "Failed to load users", variant: "destructive" });
     } finally { setUsersLoading(false); }
+  };
+
+  const fetchAnalyticsData = async (days: number) => {
+    setAnalyticsLoading(true);
+    try {
+      const res = await adminApi.getDashboardAnalytics({ days });
+      setAnalytics(res);
+      
+      // Fetch pending by days
+      const pendingRes = await adminApi.getPendingByDays({ days });
+      setPendingByDays(pendingRes);
+    } catch (err: any) {
+      console.error("Failed to load analytics:", err);
+    } finally { setAnalyticsLoading(false); }
+  };
+
+  const handleDaysChange = (days: number) => {
+    setSelectedDays(days);
+    fetchAnalyticsData(days);
   };
 
   const handleLogout = () => {
@@ -193,6 +229,53 @@ const AdminDashboardPage = () => {
             Reports
           </button>
         </div>
+
+        {/* ========== ANALYTICS SECTION (VERIFICATIONS TAB ONLY) ========== */}
+        {activeTab === "verifications" && (
+          <div className="mb-12">
+            <div className="flex items-center justify-between mb-6 flex-wrap gap-4">
+              <h2 className="text-2xl font-bold">Quick Overview</h2>
+              <DaysSelector 
+                selectedDays={selectedDays}
+                onDaysChange={handleDaysChange}
+                loading={analyticsLoading}
+              />
+            </div>
+            
+            {/* KPI Cards */}
+            <KPICardsGrid 
+              total={analytics?.total_requests}
+              pending={analytics?.pending_payments}
+              revenue={analytics?.revenue_collected}
+              loading={analyticsLoading} 
+            />
+
+            {/* Pending By Days Widget */}
+            {pendingByDays && (
+              <div className="mb-8">
+                <PendingByDaysWidget data={pendingByDays} />
+              </div>
+            )}
+
+            {/* Charts */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+              <DailyTrendChart data={analytics?.daily_submissions} loading={analyticsLoading} />
+              <StatusDistributionChart data={analytics?.status_distribution} loading={analyticsLoading} />
+            </div>
+
+            {/* Pending vs Completed Chart */}
+            <div className="mb-8">
+              <PendingVsCompletedChart 
+                pending={analytics?.pending_payments}
+                completed={analytics?.completed_count}
+                rejected={analytics?.rejected_count}
+                loading={analyticsLoading}
+              />
+            </div>
+
+            <hr className="my-8" />
+          </div>
+        )}
 
         {/* ========== VERIFICATION REQUESTS TAB ========== */}
         {activeTab === "verifications" && (

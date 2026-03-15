@@ -1302,3 +1302,144 @@ def update_verification_request(
 
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
     return _build_request_out(conn, req)
+
+
+# ============================================================
+# ANALYTICS & DASHBOARD METRICS
+# ============================================================
+
+# ============================================================
+# ANALYTICS & DASHBOARD METRICS
+# ============================================================
+
+@router.get("/analytics/dashboard")
+def get_dashboard_analytics(
+    days: Optional[int] = Query(30),
+    admin=Depends(get_current_admin),
+    conn=Depends(get_db),
+):
+    """Get simplified dashboard analytics."""
+    from datetime import datetime, timezone, timedelta
+    
+    now = datetime.now(timezone.utc)
+    from_date = (now - timedelta(days=days)).isoformat()
+    to_date = now.isoformat()
+    
+    # Total requests
+    total = execute_query(
+        conn, 
+        "SELECT COUNT(*) as count FROM verification_requests",
+        fetch_one=True
+    )
+    total_requests = total['count'] if total else 0
+    
+    # Pending payments
+    pending = execute_query(
+        conn,
+        "SELECT COUNT(*) as count FROM verification_requests WHERE status = 'PENDING_PAYMENT_APPROVAL'",
+        fetch_one=True
+    )
+    pending_payments = pending['count'] if pending else 0
+    
+    # Revenue collected
+    revenue = execute_query(
+        conn,
+        "SELECT COALESCE(SUM(amount_payable), 0) as total FROM verification_requests WHERE status IN ('COMPLETED', 'REJECTED') AND amount_payable IS NOT NULL",
+        fetch_one=True
+    )
+    revenue_collected = float(revenue['total']) if revenue else 0
+    
+    # Completed count
+    completed = execute_query(
+        conn,
+        "SELECT COUNT(*) as count FROM verification_requests WHERE status = 'COMPLETED'",
+        fetch_one=True
+    )
+    completed_count = completed['count'] if completed else 0
+    
+    # Rejected count
+    rejected = execute_query(
+        conn,
+        "SELECT COUNT(*) as count FROM verification_requests WHERE status = 'REJECTED'",
+        fetch_one=True
+    )
+    rejected_count = rejected['count'] if rejected else 0
+    
+    # Status distribution
+    status_dist = execute_query(
+        conn,
+        """SELECT status, COUNT(*) as count FROM verification_requests 
+           GROUP BY status ORDER BY count DESC""",
+        fetch_all=True
+    )
+    status_distribution = [{"status": s['status'], "count": s['count']} for s in status_dist]
+    
+    # Daily requests trend (within date range)
+    daily_trend = execute_query(
+        conn,
+        """SELECT DATE(created_at) as date, COUNT(*) as count 
+           FROM verification_requests 
+           WHERE created_at >= %s AND created_at <= %s
+           GROUP BY DATE(created_at) ORDER BY date ASC""",
+        (from_date, to_date),
+        fetch_all=True
+    )
+    daily_submissions = [{"date": str(d['date']), "count": d['count']} for d in daily_trend]
+    
+    return {
+        "total_requests": total_requests,
+        "pending_payments": pending_payments,
+        "completed_count": completed_count,
+        "rejected_count": rejected_count,
+        "revenue_collected": revenue_collected,
+        "status_distribution": status_distribution,
+        "daily_submissions": daily_submissions,
+    }
+
+
+@router.get("/analytics/pending-by-days")
+def get_pending_by_days(
+    days: Optional[int] = Query(30),
+    admin=Depends(get_current_admin),
+    conn=Depends(get_db),
+):
+    """Get pending requests grouped by age (days)."""
+    from datetime import datetime, timezone, timedelta
+    
+    now = datetime.now(timezone.utc)
+    
+    # Pending within last 7 days
+    pending_7 = execute_query(
+        conn,
+        """SELECT COUNT(*) as count FROM verification_requests 
+           WHERE status NOT IN ('COMPLETED', 'REJECTED') 
+           AND created_at >= %s""",
+        ((now - timedelta(days=7)).isoformat(),),
+        fetch_one=True
+    )
+    
+    # Pending within last 14 days
+    pending_14 = execute_query(
+        conn,
+        """SELECT COUNT(*) as count FROM verification_requests 
+           WHERE status NOT IN ('COMPLETED', 'REJECTED') 
+           AND created_at >= %s""",
+        ((now - timedelta(days=14)).isoformat(),),
+        fetch_one=True
+    )
+    
+    # Pending within last 30 days
+    pending_30 = execute_query(
+        conn,
+        """SELECT COUNT(*) as count FROM verification_requests 
+           WHERE status NOT IN ('COMPLETED', 'REJECTED') 
+           AND created_at >= %s""",
+        ((now - timedelta(days=30)).isoformat(),),
+        fetch_one=True
+    )
+    
+    return {
+        "pending_7_days": pending_7['count'] if pending_7 else 0,
+        "pending_14_days": pending_14['count'] if pending_14 else 0,
+        "pending_30_days": pending_30['count'] if pending_30 else 0,
+    }

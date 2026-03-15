@@ -148,4 +148,32 @@ export const adminApi = {
   // Update verification request
   updateVerificationRequest: (requestId: string, data: any) =>
     api.patch(`/admin/verification-requests/${requestId}/update`, data),
+
+  // Payment actions
+  approvePayment: (id: string) =>
+    api.patch(`/admin/verification-requests/${id}/approve`),
+
+  rejectPayment: (id: string) =>
+    api.patch(`/admin/verification-requests/${id}/reject`, { rejection_reason: "Payment rejected" }),
+
+  // User management
+  getUsers: () => api.get("/admin/users"),
+
+  deleteUser: (userId: string) =>
+    api.delete(`/admin/users/${userId}`),
+
+  // Analytics endpoints
+  getDashboardAnalytics: (params?: { days?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.days) qs.append("days", String(params.days));
+    const q = qs.toString();
+    return api.get(`/admin/analytics/dashboard${q ? `?${q}` : ""}`);
+  },
+
+  getPendingByDays: (params?: { days?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.days) qs.append("days", String(params.days));
+    const q = qs.toString();
+    return api.get(`/admin/analytics/pending-by-days${q ? `?${q}` : ""}`);
+  },
 };
