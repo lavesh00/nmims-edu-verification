@@ -1382,3 +1382,111 @@ def update_verification_request(
 
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
     return _build_request_out(conn, req)
+
+
+# ============================================================
+# ANALYTICS & DASHBOARD METRICS
+# ============================================================
+
+@router.get("/analytics/dashboard")
+def get_dashboard_analytics(
+    from_date: Optional[str] = Query(None),
+    to_date: Optional[str] = Query(None),
+    admin=Depends(get_current_admin),
+    conn=Depends(get_db),
+):
+    """Dashboard analytics with optional date range filter."""
+    date_clause = "AND vr.status != 'PENDING_PAYMENT'"
+    params: list = []
+    if from_date:
+        date_clause += " AND vr.created_at >= %s"
+        params.append(from_date)
+    if to_date:
+        date_clause += " AND vr.created_at <= %s::date + interval '1 day'"
+        params.append(to_date)
+
+    kpi = execute_query(
+        conn,
+        f"""SELECT
+            COUNT(*) AS total_requests,
+            COUNT(*) FILTER (WHERE vr.status = 'PAYMENT_APPROVED') AS pending_requests,
+            COUNT(*) FILTER (WHERE vr.status = 'COMPLETED') AS approved_requests,
+            COUNT(*) FILTER (WHERE vr.status = 'REJECTED') AS rejected_requests,
+            COUNT(*) FILTER (WHERE vr.status = 'IN_PROCESS') AS in_process_requests,
+            COALESCE(SUM(vr.amount_payable) FILTER (WHERE vr.status != 'PENDING_PAYMENT'), 0) AS total_revenue
+        FROM verification_requests vr
+        WHERE 1=1 {date_clause}""",
+        tuple(params),
+        fetch_one=True,
+    )
+
+    status_dist = execute_query(
+        conn,
+        f"""SELECT vr.status, COUNT(*) AS count
+        FROM verification_requests vr
+        WHERE 1=1 {date_clause}
+        GROUP BY vr.status ORDER BY count DESC""",
+        tuple(params),
+        fetch_all=True,
+    )
+
+    trend_clause = "AND vr.status != 'PENDING_PAYMENT'"
+    trend_params: list = []
+    if from_date and to_date:
+        trend_clause += " AND vr.created_at >= %s AND vr.created_at <= %s::date + interval '1 day'"
+        trend_params = [from_date, to_date]
+    else:
+        trend_clause += " AND vr.created_at >= CURRENT_DATE - interval '30 days'"
+
+    daily_trend = execute_query(
+        conn,
+        f"""SELECT DATE(vr.created_at) AS date, COUNT(*) AS count
+        FROM verification_requests vr
+        WHERE 1=1 {trend_clause}
+        GROUP BY DATE(vr.created_at) ORDER BY date""",
+        tuple(trend_params),
+        fetch_all=True,
+    )
+
+    return {
+        "kpi": {
+            "totalRequests": kpi["total_requests"] if kpi else 0,
+            "pendingRequests": kpi["pending_requests"] if kpi else 0,
+            "approvedRequests": kpi["approved_requests"] if kpi else 0,
+            "rejectedRequests": kpi["rejected_requests"] if kpi else 0,
+            "inProcessRequests": kpi["in_process_requests"] if kpi else 0,
+            "totalRevenue": float(kpi["total_revenue"]) if kpi else 0,
+        },
+        "statusDistribution": [
+            {"status": r["status"], "count": r["count"]}
+            for r in (status_dist or [])
+        ],
+        "dailyTrend": [
+            {"date": str(r["date"]), "count": r["count"]}
+            for r in (daily_trend or [])
+        ],
+    }
+
+
+@router.get("/analytics/pending-by-days")
+def get_pending_by_days(admin=Depends(get_current_admin), conn=Depends(get_db)):
+    """Pending requests bucketed by age (discrete, not cumulative)."""
+    buckets = execute_query(
+        conn,
+        """SELECT
+            COUNT(*) FILTER (WHERE created_at >= CURRENT_DATE - interval '7 days') AS last_7,
+            COUNT(*) FILTER (WHERE created_at >= CURRENT_DATE - interval '14 days'
+                             AND created_at < CURRENT_DATE - interval '7 days') AS days_8_14,
+            COUNT(*) FILTER (WHERE created_at >= CURRENT_DATE - interval '30 days'
+                             AND created_at < CURRENT_DATE - interval '14 days') AS days_15_30,
+            COUNT(*) FILTER (WHERE created_at < CURRENT_DATE - interval '30 days') AS older_30
+        FROM verification_requests
+        WHERE status IN ('PAYMENT_APPROVED', 'IN_PROCESS')""",
+        fetch_one=True,
+    )
+    return {
+        "last7Days": buckets["last_7"] if buckets else 0,
+        "days8to14": buckets["days_8_14"] if buckets else 0,
+        "days15to30": buckets["days_15_30"] if buckets else 0,
+        "olderThan30": buckets["older_30"] if buckets else 0,
+    }

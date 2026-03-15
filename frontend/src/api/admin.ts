@@ -151,4 +151,15 @@ export const adminApi = {
   // Update verification request
   updateVerificationRequest: (requestId: string, data: any) =>
     api.patch(`/admin/verification-requests/${requestId}/update`, data),
+
+  // Analytics & Dashboard
+  getDashboardAnalytics: (params?: { from_date?: string; to_date?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.from_date) qs.append("from_date", params.from_date);
+    if (params?.to_date) qs.append("to_date", params.to_date);
+    const q = qs.toString();
+    return api.get(`/admin/analytics/dashboard${q ? `?${q}` : ""}`);
+  },
+
+  getPendingByDays: () => api.get("/admin/analytics/pending-by-days"),
 };

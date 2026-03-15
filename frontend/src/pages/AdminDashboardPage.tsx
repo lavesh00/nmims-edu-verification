@@ -11,15 +11,16 @@ import StatusBadge from "@/components/StatusBadge";
 import { TableSkeleton } from "@/components/LoadingSkeleton";
 import EmptyState from "@/components/EmptyState";
 import { formatDate as sharedFormatDate } from "@/lib/statusUtils";
+import DashboardAnalytics from "@/components/admin/DashboardAnalytics";
 
-type TabType = "verifications" | "agencies" | "admins" | "forwarded" | "masterData";
+type TabType = "dashboard" | "verifications" | "agencies" | "admins" | "forwarded" | "masterData";
 
 const AdminDashboardPage = () => {
   const navigate = useNavigate();
   const { logout, user } = useAuth();
   const [verificationRequests, setVerificationRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<TabType>("verifications");
+  const [activeTab, setActiveTab] = useState<TabType>("dashboard");
 
   // Dashboard filters
   const [filters, setFilters] = useState({ from_date: "", to_date: "", school_id: "", sap_no: "", name: "" });
@@ -56,9 +57,12 @@ const AdminDashboardPage = () => {
   const [masterFormData, setMasterFormData] = useState<any>({});
   const [editingMasterId, setEditingMasterId] = useState<number | null>(null);
 
-  useEffect(() => { fetchVerificationRequests(); fetchFilterSchools(); }, []);
+  useEffect(() => {
+    if (activeTab === "verifications") { fetchVerificationRequests(); fetchFilterSchools(); }
+  }, []);
 
   useEffect(() => {
+    if (activeTab === "verifications") { fetchVerificationRequests(); fetchFilterSchools(); }
     if (activeTab === "agencies") fetchAgencies();
     if (activeTab === "admins") fetchAdmins();
     if (activeTab === "forwarded") fetchForwardedRequests();
@@ -306,6 +310,7 @@ const AdminDashboardPage = () => {
   const isSuperAdmin = user?.role === "super_admin";
 
   const tabs: { key: TabType; label: string; superOnly?: boolean }[] = [
+    { key: "dashboard", label: "Dashboard" },
     { key: "verifications", label: "Verification Requests" },
     { key: "forwarded", label: "Forwarded Requests" },
     { key: "agencies", label: "Agency Management" },
@@ -333,6 +338,11 @@ const AdminDashboardPage = () => {
             Reports
           </button>
         </div>
+
+        {/* ========== DASHBOARD TAB ========== */}
+        {activeTab === "dashboard" && (
+          <DashboardAnalytics />
+        )}
 
         {/* ========== VERIFICATION REQUESTS TAB ========== */}
         {activeTab === "verifications" && (
