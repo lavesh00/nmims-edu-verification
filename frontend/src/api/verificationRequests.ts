@@ -35,7 +35,10 @@ export const verificationApi = {
     const base = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
     const token = localStorage.getItem("authToken");
     const res = await fetch(`${base}/verification-requests/${requestId}/invoice`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        "ngrok-skip-browser-warning": "true",
+      },
     });
     if (!res.ok) throw new Error("Failed to generate invoice");
     return res.blob();
