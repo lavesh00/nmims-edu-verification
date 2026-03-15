@@ -46,7 +46,7 @@ class InitiatePaymentResponse(BaseModel):
 # ── Helpers ─────────────────────────────────────────────────
 
 def _send_tracking_email_if_success(verification_id: str, amount: float, conn):
-    """Send tracking email after successful payment. Best-effort."""
+    """Send tracking email (with invoice link) after successful payment. Best-effort."""
     try:
         req = execute_query(
             conn,
@@ -60,6 +60,7 @@ def _send_tracking_email_if_success(verification_id: str, amount: float, conn):
                 student_name=f"{req['first_name']} {req['last_name']}",
                 tracking_number=req["tracking_number"],
                 amount_paid=amount,
+                request_id=verification_id,
             )
     except Exception as e:
         logger.warning("Could not send tracking email for %s: %s", verification_id, e)

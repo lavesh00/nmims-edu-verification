@@ -111,6 +111,22 @@ const TrackStatusPage = () => {
           </table>
         </div>
 
+        {/* Invoice / Bill Download */}
+        {request.id && request.status !== "PENDING_PAYMENT" && (
+          <div className="form-section mb-6">
+            <h3 className="font-semibold mb-3">📄 Tax Invoice / Bill</h3>
+            <p className="text-sm text-muted-foreground mb-3">Download your tax invoice for this verification request.</p>
+            <a
+              href={verificationApi.getInvoiceUrl(request.id)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-primary btn-sm"
+            >
+              Download Invoice (PDF)
+            </a>
+          </div>
+        )}
+
         {/* Verification Documents (approval/rejection) */}
         {(request.approvedDocuments?.length > 0 || request.approvedDocument || request.rejectionDocument) && (
           <div className="form-section">

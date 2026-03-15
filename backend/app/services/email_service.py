@@ -93,7 +93,7 @@ def send_rejection_email(to_email: str, student_name: str, reason: str, resubmit
 
 
 def send_approval_email(to_email: str, student_name: str, application_id: str, tracking_number: str = ""):
-    """Send approval notification email with verified document info and tracking link."""
+    """Send approval notification email with verified document info, invoice, and tracking link."""
     subject = "NMIMS Verification - Application Approved"
 
     track_link_html = ""
@@ -110,6 +110,18 @@ def send_approval_email(to_email: str, student_name: str, application_id: str, t
         </div>
         """
 
+    # Invoice / bill download reminder
+    invoice_html = f"""
+    <div style="background: #fff8e1; border-left: 4px solid #ff9800; padding: 12px; margin: 16px 0;">
+        <strong>📄 Tax Invoice / Bill</strong>
+        <p style="margin: 8px 0 0 0; font-size: 14px; color: #555;">
+            Your tax invoice for this verification is available for download from your
+            <a href="{FRONTEND_URL}/dashboard" style="color: #CF0015; font-weight: bold;">Dashboard</a>
+            or from the Track Status page above.
+        </p>
+    </div>
+    """
+
     html = f"""
     <html><body style="font-family: Arial, sans-serif; margin: 20px;">
     <h2 style="color: #CF0015;">SVKM's NMIMS - Education Verification</h2>
@@ -121,6 +133,7 @@ def send_approval_email(to_email: str, student_name: str, application_id: str, t
     </div>
     <p>The verification confirmation document is available for download from the portal:</p>
     {track_link_html}
+    {invoice_html}
     <p style="font-size: 13px; color: #888; margin-top: 24px; border-top: 1px solid #eee; padding-top: 12px;">
         Regards,<br><strong>NMIMS Verification Team</strong>
     </p>
@@ -181,11 +194,26 @@ def send_payment_reminder(to_email: str, student_name: str, amount: float, link:
     _send_email(to_email, subject, html)
 
 
-def send_tracking_email(to_email: str, student_name: str, tracking_number: str, amount_paid: float):
-    """Send tracking number and application link after successful payment."""
+def send_tracking_email(to_email: str, student_name: str, tracking_number: str, amount_paid: float, request_id: str = ""):
+    """Send tracking number, invoice link, and application link after successful payment."""
     # Build a direct link to the track-status page with query params
     query = urlencode({"tracking": tracking_number, "email": to_email})
     track_url = f"{FRONTEND_URL}/track-status?{query}"
+
+    # Invoice download link (backend generates PDF on the fly)
+    invoice_html = ""
+    if request_id:
+        invoice_url = f"{FRONTEND_URL}/dashboard"
+        invoice_html = f"""
+        <div style="background: #fff8e1; border-left: 4px solid #ff9800; padding: 12px; margin: 16px 0;">
+            <strong>📄 Tax Invoice</strong>
+            <p style="margin: 8px 0 0 0; font-size: 14px; color: #555;">
+                Your tax invoice for this payment is available for download from your
+                <a href="{invoice_url}" style="color: #CF0015; font-weight: bold;">Dashboard</a>.
+                You can also download it from the Track Status page.
+            </p>
+        </div>
+        """
 
     subject = f"NMIMS Verification - Payment Confirmed | Tracking #{tracking_number}"
     html = f"""
@@ -204,6 +232,8 @@ def send_tracking_email(to_email: str, student_name: str, tracking_number: str, 
             <p style="margin: 0 0 5px 0; font-size: 13px; color: #666;">Your Tracking Number</p>
             <p style="margin: 0; font-size: 28px; font-weight: bold; letter-spacing: 3px; color: #231f20;">{tracking_number}</p>
         </div>
+
+        {invoice_html}
 
         <p>You can track your application status at any time using the link below:</p>
 
