@@ -25,7 +25,8 @@ const ThirdPartyDashboardPage = () => {
     setLoading(true);
     try {
       const res = await verificationApi.getMine();
-      setApplications(res.requests || []);
+      const paid = (res.requests || []).filter((r: any) => r.status !== "PENDING_PAYMENT");
+      setApplications(paid);
     } catch (err: any) {
       toast({
         title: "Error",

@@ -83,7 +83,8 @@ const AdminDashboardPage = () => {
       if (params.sap_no) cleanParams.sap_no = params.sap_no;
       if (params.name) cleanParams.name = params.name;
       const res = await adminApi.getVerificationRequests(Object.keys(cleanParams).length > 0 ? cleanParams : undefined);
-      setVerificationRequests(res.requests || []);
+      const paid = (res.requests || []).filter((r: any) => r.status !== "PENDING_PAYMENT");
+      setVerificationRequests(paid);
     } catch (err: any) {
       toast({ title: "Error", description: err.message || "Failed to load", variant: "destructive" });
     } finally { setLoading(false); }
@@ -113,7 +114,8 @@ const AdminDashboardPage = () => {
     setForwardedLoading(true);
     try {
       const res = await adminApi.getForwardedRequests();
-      setForwardedRequests(res.requests || []);
+      const paid = (res.requests || []).filter((r: any) => r.status !== "PENDING_PAYMENT");
+      setForwardedRequests(paid);
     } catch (err: any) {
       toast({ title: "Error", description: err.message || "Failed to load forwarded requests", variant: "destructive" });
     } finally { setForwardedLoading(false); }

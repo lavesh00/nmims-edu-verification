@@ -21,7 +21,8 @@ const UserDashboardPage = () => {
       setLoading(true);
       try {
         const data = await verificationApi.getMine();
-        setUserRequests(data.requests || []);
+        const paid = (data.requests || []).filter((r: any) => r.status !== "PENDING_PAYMENT");
+        setUserRequests(paid);
       } catch (err: any) {
         toast({
           title: "Error",
