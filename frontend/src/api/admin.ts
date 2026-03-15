@@ -31,7 +31,7 @@ export const adminApi = {
 
   approveVerification: (id: string, formData?: FormData) => {
     if (formData) {
-      return api.upload(`/admin/verification-requests/${id}/approve`, formData);
+      return api.patch(`/admin/verification-requests/${id}/approve`, formData);
     }
     return api.patch(`/admin/verification-requests/${id}/approve`);
   },
@@ -131,7 +131,7 @@ export const adminApi = {
   deleteCampus: (id: number) =>
     api.delete(`/master/admin/campuses/${id}`),
 
-  createProgramme: (data: { name: string; school_id: number; campus_id: number }) =>
+  createProgramme: (data: { name: string; school_id: number; campus_id?: number; campus_ids?: number[] }) =>
     api.post("/master/admin/programmes", data),
   updateProgramme: (id: number, data: any) =>
     api.patch(`/master/admin/programmes/${id}`, data),

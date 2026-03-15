@@ -19,7 +19,6 @@ const AdminVerificationPage = () => {
   const [selectedAdminId, setSelectedAdminId] = useState<string>("");
   const [rejectionReason, setRejectionReason] = useState<string>("");
   const [approvalFile, setApprovalFile] = useState<File | null>(null);
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [admins, setAdmins] = useState<any[]>([]);
 
   useEffect(() => {
@@ -56,27 +55,6 @@ const AdminVerificationPage = () => {
   const handleLogout = () => {
     logout();
     navigate("/");
-  };
-
-  const handleUploadDocument = async () => {
-    if (!uploadFile || !id) return;
-    try {
-      const formData = new FormData();
-      formData.append("document", uploadFile);
-      await adminApi.uploadDocument(id, formData);
-      toast({
-        title: "Document Uploaded",
-        description: "Document has been uploaded successfully.",
-      });
-      setUploadFile(null);
-      fetchRequest();
-    } catch (err: any) {
-      toast({
-        title: "Upload Failed",
-        description: err.message || "Failed to upload document",
-        variant: "destructive",
-      });
-    }
   };
 
   const handleSubmit = async () => {
@@ -393,28 +371,6 @@ const AdminVerificationPage = () => {
             View Marksheet
           </a>
         )}
-
-        {/* Upload Document */}
-        <div className="form-section">
-          <h3 className="font-medium mb-3">Upload Additional Document:</h3>
-          <div className="flex gap-3 items-end">
-            <div className="flex-1">
-              <input
-                type="file"
-                className="form-input"
-                accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
-                onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
-              />
-            </div>
-            <button
-              onClick={handleUploadDocument}
-              disabled={!uploadFile}
-              className="btn-primary btn-sm"
-            >
-              Upload
-            </button>
-          </div>
-        </div>
 
         {/* Approval Options */}
         <div className="form-section">

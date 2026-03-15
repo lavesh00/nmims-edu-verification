@@ -9,7 +9,7 @@ export function getStatusClass(status: string): string {
       return "status-rejected";
     case "IN_PROCESS":
       return "status-inprocess";
-    case "PENDING_PAYMENT_APPROVAL":
+    case "PENDING_PAYMENT":
       return "status-payment-pending";
     case "PAYMENT_APPROVED":
       return "status-completed";
@@ -20,8 +20,8 @@ export function getStatusClass(status: string): string {
 
 export function getStatusDisplay(status: string): string {
   switch (status) {
-    case "PENDING_PAYMENT_APPROVAL":
-      return "Payment Pending";
+    case "PENDING_PAYMENT":
+      return "Awaiting Payment";
     case "PAYMENT_APPROVED":
       return "Payment Approved";
     case "PAYMENT_REJECTED":

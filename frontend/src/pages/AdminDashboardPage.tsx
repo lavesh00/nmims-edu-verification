@@ -33,6 +33,7 @@ const AdminDashboardPage = () => {
   const [agencyDetailLoading, setAgencyDetailLoading] = useState(false);
   const [agencyEditData, setAgencyEditData] = useState<any>({});
   const [agencySaving, setAgencySaving] = useState(false);
+  const [agencyEditMode, setAgencyEditMode] = useState(false);
 
   // Admin management
   const [admins, setAdmins] = useState<any[]>([]);
@@ -182,6 +183,7 @@ const AdminDashboardPage = () => {
 
   const handleViewAgencyDetail = async (id: string) => {
     setAgencyDetailLoading(true);
+    setAgencyEditMode(false);
     try {
       const res = await adminApi.getAgencyDetail(id);
       const agency = res.agency || res;
@@ -551,7 +553,12 @@ const AdminDashboardPage = () => {
                 <div className="bg-background rounded-lg shadow-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6">
                   <div className="flex items-center justify-between mb-6">
                     <h2 className="text-xl font-bold">Agency Details</h2>
-                    <button onClick={() => setSelectedAgency(null)} className="btn-secondary btn-sm">Close</button>
+                    <div className="flex gap-2">
+                      {!agencyEditMode && (
+                        <button onClick={() => setAgencyEditMode(true)} className="btn-primary btn-sm">Edit</button>
+                      )}
+                      <button onClick={() => { setSelectedAgency(null); setAgencyEditMode(false); }} className="btn-secondary btn-sm">Close</button>
+                    </div>
                   </div>
                   {agencyDetailLoading ? (
                     <TableSkeleton rows={5} cols={2} />
@@ -559,13 +566,13 @@ const AdminDashboardPage = () => {
                     <>
                       {(() => {
                         const agencyStatus = selectedAgency.registrationStatus || selectedAgency.status || "Pending";
-                        const isPendingAgency = agencyStatus === "Pending";
+                        const isEditing = agencyEditMode;
                         return (
                           <div className="space-y-4">
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                               <div>
                                 <label className="form-label">Legal Name</label>
-                                {isPendingAgency ? (
+                                {isEditing ? (
                                   <input type="text" value={agencyEditData.legalName || agencyEditData.legal_name || ""} onChange={(e) => setAgencyEditData({ ...agencyEditData, legalName: e.target.value, legal_name: e.target.value })} className="form-input" />
                                 ) : (
                                   <p className="text-sm">{selectedAgency.legalName || selectedAgency.legal_name}</p>
@@ -573,39 +580,99 @@ const AdminDashboardPage = () => {
                               </div>
                               <div>
                                 <label className="form-label">Agency Type</label>
-                                {isPendingAgency ? (
+                                {isEditing ? (
                                   <input type="text" value={agencyEditData.agencyType || agencyEditData.agency_type || ""} onChange={(e) => setAgencyEditData({ ...agencyEditData, agencyType: e.target.value, agency_type: e.target.value })} className="form-input" />
                                 ) : (
                                   <p className="text-sm">{selectedAgency.agencyType || selectedAgency.agency_type || "-"}</p>
                                 )}
                               </div>
                               <div>
-                                <label className="form-label">Contact Name</label>
-                                <p className="text-sm">{selectedAgency.contactFirstName || selectedAgency.contact_first_name} {selectedAgency.contactLastName || selectedAgency.contact_last_name}</p>
-                              </div>
-                              <div>
-                                <label className="form-label">Contact Email</label>
-                                <p className="text-sm">{selectedAgency.contactEmail || selectedAgency.contact_email}</p>
-                              </div>
-                              <div>
-                                <label className="form-label">Contact Phone</label>
-                                <p className="text-sm">{selectedAgency.contactPhone || selectedAgency.contact_phone || "-"}</p>
-                              </div>
-                              <div>
-                                <label className="form-label">Address</label>
-                                {isPendingAgency ? (
-                                  <input type="text" value={agencyEditData.address || ""} onChange={(e) => setAgencyEditData({ ...agencyEditData, address: e.target.value })} className="form-input" />
+                                <label className="form-label">Contact First Name</label>
+                                {isEditing ? (
+                                  <input type="text" value={agencyEditData.contactFirstName || agencyEditData.contact_first_name || ""} onChange={(e) => setAgencyEditData({ ...agencyEditData, contactFirstName: e.target.value, contact_first_name: e.target.value })} className="form-input" />
                                 ) : (
-                                  <p className="text-sm">{selectedAgency.address || "-"}</p>
+                                  <p className="text-sm">{selectedAgency.contactFirstName || selectedAgency.contact_first_name}</p>
                                 )}
                               </div>
                               <div>
-                                <label className="form-label">City</label>
-                                <p className="text-sm">{selectedAgency.city || "-"}</p>
+                                <label className="form-label">Contact Last Name</label>
+                                {isEditing ? (
+                                  <input type="text" value={agencyEditData.contactLastName || agencyEditData.contact_last_name || ""} onChange={(e) => setAgencyEditData({ ...agencyEditData, contactLastName: e.target.value, contact_last_name: e.target.value })} className="form-input" />
+                                ) : (
+                                  <p className="text-sm">{selectedAgency.contactLastName || selectedAgency.contact_last_name}</p>
+                                )}
                               </div>
                               <div>
-                                <label className="form-label">Country</label>
-                                <p className="text-sm">{selectedAgency.country || "-"}</p>
+                                <label className="form-label">Contact Email</label>
+                                {isEditing ? (
+                                  <input type="email" value={agencyEditData.contactEmail || agencyEditData.contact_email || ""} onChange={(e) => setAgencyEditData({ ...agencyEditData, contactEmail: e.target.value, contact_email: e.target.value })} className="form-input" />
+                                ) : (
+                                  <p className="text-sm">{selectedAgency.contactEmail || selectedAgency.contact_email}</p>
+                                )}
+                              </div>
+                              <div>
+                                <label className="form-label">Contact Phone</label>
+                                {isEditing ? (
+                                  <input type="text" value={agencyEditData.contactMobile || agencyEditData.contact_mobile || ""} onChange={(e) => setAgencyEditData({ ...agencyEditData, contactMobile: e.target.value, contact_mobile: e.target.value })} className="form-input" />
+                                ) : (
+                                  <p className="text-sm">{selectedAgency.contactMobile || selectedAgency.contact_mobile || selectedAgency.contactPhone || selectedAgency.contact_phone || "-"}</p>
+                                )}
+                              </div>
+                              <div>
+                                <label className="form-label">Year of Establishment</label>
+                                {isEditing ? (
+                                  <input type="text" value={agencyEditData.yearOfEstablishment || agencyEditData.year_of_establishment || ""} onChange={(e) => setAgencyEditData({ ...agencyEditData, yearOfEstablishment: e.target.value, year_of_establishment: e.target.value })} className="form-input" />
+                                ) : (
+                                  <p className="text-sm">{selectedAgency.yearOfEstablishment || selectedAgency.year_of_establishment || "-"}</p>
+                                )}
+                              </div>
+                              <div>
+                                <label className="form-label">Registration/License No.</label>
+                                {isEditing ? (
+                                  <input type="text" value={agencyEditData.registrationLicenseNumber || agencyEditData.registration_license_number || ""} onChange={(e) => setAgencyEditData({ ...agencyEditData, registrationLicenseNumber: e.target.value, registration_license_number: e.target.value })} className="form-input" />
+                                ) : (
+                                  <p className="text-sm">{selectedAgency.registrationLicenseNumber || selectedAgency.registration_license_number || "-"}</p>
+                                )}
+                              </div>
+                              <div>
+                                <label className="form-label">Country of Registration</label>
+                                <p className="text-sm">{selectedAgency.countryOfRegistration || selectedAgency.country_of_registration || "-"}</p>
+                              </div>
+                              <div>
+                                <label className="form-label">Registered Address</label>
+                                {isEditing ? (
+                                  <input type="text" value={agencyEditData.registeredAddress || agencyEditData.registered_address || ""} onChange={(e) => setAgencyEditData({ ...agencyEditData, registeredAddress: e.target.value, registered_address: e.target.value })} className="form-input" />
+                                ) : (
+                                  <p className="text-sm">{selectedAgency.registeredAddress || selectedAgency.registered_address || "-"}</p>
+                                )}
+                              </div>
+                              <div>
+                                <label className="form-label">Operational Address</label>
+                                {isEditing ? (
+                                  <input type="text" value={agencyEditData.operationalAddress || agencyEditData.operational_address || ""} onChange={(e) => setAgencyEditData({ ...agencyEditData, operationalAddress: e.target.value, operational_address: e.target.value })} className="form-input" />
+                                ) : (
+                                  <p className="text-sm">{selectedAgency.operationalAddress || selectedAgency.operational_address || "-"}</p>
+                                )}
+                              </div>
+                              <div>
+                                <label className="form-label">Website</label>
+                                <p className="text-sm">{selectedAgency.websiteUrl || selectedAgency.website_url || "-"}</p>
+                              </div>
+                              <div>
+                                <label className="form-label">GST Number</label>
+                                <p className="text-sm">{selectedAgency.gstNumber || selectedAgency.gst_number || "-"}</p>
+                              </div>
+                              <div>
+                                <label className="form-label">PAN Number</label>
+                                <p className="text-sm">{selectedAgency.panNumber || selectedAgency.pan_number || "-"}</p>
+                              </div>
+                              <div>
+                                <label className="form-label">Contact Designation</label>
+                                <p className="text-sm">{selectedAgency.contactDesignation || selectedAgency.contact_designation || "-"}</p>
+                              </div>
+                              <div>
+                                <label className="form-label">Alternate Phone</label>
+                                <p className="text-sm">{selectedAgency.contactAlternatePhone || selectedAgency.contact_alternate_phone || "-"}</p>
                               </div>
                               <div>
                                 <label className="form-label">Status</label>
@@ -619,24 +686,40 @@ const AdminDashboardPage = () => {
                                 <label className="form-label">Registration Date</label>
                                 <p className="text-sm">{formatDate(selectedAgency.createdAt || selectedAgency.created_at)}</p>
                               </div>
+                              {selectedAgency.rejectionRemarks && (
+                                <div className="md:col-span-2">
+                                  <label className="form-label">Rejection Remarks</label>
+                                  <p className="text-sm text-destructive">{selectedAgency.rejectionRemarks}</p>
+                                </div>
+                              )}
                             </div>
 
                             {/* ID Proof */}
-                            {(selectedAgency.idProofUrl || selectedAgency.id_proof_url) && (
-                              <div>
-                                <label className="form-label">ID Proof</label>
-                                <a href={selectedAgency.idProofUrl || selectedAgency.id_proof_url} target="_blank" rel="noopener noreferrer" className="btn-secondary btn-sm inline-block">
-                                  Download ID Proof
-                                </a>
-                              </div>
-                            )}
+                            <div className="pt-4 border-t">
+                              <label className="form-label font-semibold">ID Proof Document</label>
+                              {selectedAgency.idProof ? (
+                                <div className="flex items-center gap-3 mt-2">
+                                  <span className="text-sm text-muted-foreground">{selectedAgency.idProof.originalName} ({(selectedAgency.idProof.fileSize / 1024).toFixed(1)} KB)</span>
+                                  <a
+                                    href={`${import.meta.env.VITE_API_URL || "http://localhost:8000/api"}/admin/agencies/${selectedAgency.id}/id-proof/${selectedAgency.idProof.id}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="btn-primary btn-sm"
+                                  >
+                                    View / Download
+                                  </a>
+                                </div>
+                              ) : (
+                                <p className="text-sm text-muted-foreground mt-1">No ID proof uploaded</p>
+                              )}
+                            </div>
 
-                            {isPendingAgency && (
+                            {isEditing && (
                               <div className="flex gap-3 pt-4 border-t">
                                 <button onClick={handleSaveAgency} disabled={agencySaving} className="btn-primary">
                                   {agencySaving ? "Saving..." : "Save Changes"}
                                 </button>
-                                <button onClick={() => setSelectedAgency(null)} className="btn-secondary">Cancel</button>
+                                <button onClick={() => { setAgencyEditMode(false); setAgencyEditData({ ...selectedAgency }); }} className="btn-secondary">Cancel Edit</button>
                               </div>
                             )}
                           </div>
@@ -825,14 +908,41 @@ const AdminDashboardPage = () => {
                           ))}
                         </select>
                       </div>
-                      <div>
-                        <label className="form-label">Campus</label>
-                        <select value={masterFormData.campus_id || ""} onChange={(e) => setMasterFormData({ ...masterFormData, campus_id: Number(e.target.value) })} className="form-select">
-                          <option value="">Select Campus</option>
-                          {masterCampuses.map((c) => (
-                            <option key={c.id} value={c.id}>{c.name}</option>
-                          ))}
-                        </select>
+                      <div className="md:col-span-2">
+                        <label className="form-label">Campuses * (select multiple)</label>
+                        <div className="border rounded-sm p-3 max-h-48 overflow-y-auto space-y-2">
+                          {masterCampuses.map((c) => {
+                            const selectedIds: number[] = masterFormData.campus_ids || (masterFormData.campus_id ? [masterFormData.campus_id] : []);
+                            const isChecked = selectedIds.includes(c.id);
+                            return (
+                              <label key={c.id} className="flex items-center gap-2 cursor-pointer hover:bg-muted/50 px-2 py-1 rounded">
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={(e) => {
+                                    let newIds: number[];
+                                    if (e.target.checked) {
+                                      newIds = [...selectedIds, c.id];
+                                    } else {
+                                      newIds = selectedIds.filter((id: number) => id !== c.id);
+                                    }
+                                    setMasterFormData({ ...masterFormData, campus_ids: newIds, campus_id: undefined });
+                                  }}
+                                  className="rounded"
+                                />
+                                <span className="text-sm">{c.name}</span>
+                              </label>
+                            );
+                          })}
+                          {masterCampuses.length === 0 && (
+                            <p className="text-sm text-muted-foreground">No campuses available. Create campuses first.</p>
+                          )}
+                        </div>
+                        {(masterFormData.campus_ids || []).length > 0 && (
+                          <p className="text-xs text-muted-foreground mt-1">
+                            {(masterFormData.campus_ids || []).length} campus(es) selected
+                          </p>
+                        )}
                       </div>
                     </>
                   )}

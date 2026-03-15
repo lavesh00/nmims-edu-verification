@@ -366,25 +366,46 @@ def _generate_approval_pdf(request_id: str, req: dict, admin: dict, conn) -> tup
 
 
 @router.patch("/verification-requests/{request_id}/approve")
-def approve_verification(request_id: str, admin=Depends(get_current_admin), conn=Depends(get_db)):
-    """Approve a verification request and generate confirmation PDF document."""
+async def approve_verification(request_id: str, document: UploadFile = File(None), admin=Depends(get_current_admin), conn=Depends(get_db)):
+    """Approve a verification request. Accepts an optional uploaded document; falls back to auto-generated PDF."""
     now = datetime.now(timezone.utc)
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
     if not req:
         raise HTTPException(status_code=404, detail="Request not found")
 
     try:
-        # Generate approval PDF document
-        doc_path, file_size = _generate_approval_pdf(request_id, req, admin, conn)
-        doc_name = f"verification_{request_id}.pdf"
+        if document and document.filename:
+            # Admin uploaded a verification document manually
+            ext = os.path.splitext(document.filename or "doc")[1]
+            stored_name = f"{uuid.uuid4().hex}{ext}"
+            doc_dir = os.path.join(UPLOAD_DIR, "approved_documents")
+            os.makedirs(doc_dir, exist_ok=True)
+            file_path = os.path.join(doc_dir, stored_name)
 
-        # Insert attachment
-        execute_query(
-            conn,
-            """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)
-               VALUES (%s, 'approved_document', %s, %s, 'application/pdf', %s, %s, 'admin', %s)""",
-            (request_id, doc_name, doc_name, file_size, f"approved_documents/{doc_name}", str(admin["id"])),
-        )
+            contents = await document.read()
+            with open(file_path, "wb") as f:
+                f.write(contents)
+
+            # Insert attachment for uploaded document
+            execute_query(
+                conn,
+                """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)
+                   VALUES (%s, 'approved_document', %s, %s, %s, %s, %s, 'admin', %s)""",
+                (request_id, document.filename, stored_name, document.content_type or "application/octet-stream",
+                 len(contents), f"approved_documents/{stored_name}", str(admin["id"])),
+            )
+        else:
+            # Fallback: auto-generate approval PDF document
+            doc_path, file_size = _generate_approval_pdf(request_id, req, admin, conn)
+            doc_name = f"verification_{request_id}.pdf"
+
+            # Insert attachment for generated PDF
+            execute_query(
+                conn,
+                """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)
+                   VALUES (%s, 'approved_document', %s, %s, 'application/pdf', %s, %s, 'admin', %s)""",
+                (request_id, doc_name, doc_name, file_size, f"approved_documents/{doc_name}", str(admin["id"])),
+            )
 
         # Update status
         execute_query(
@@ -842,7 +863,7 @@ def get_reports(
         conn,
         f"""SELECT
             COUNT(*) as total,
-            COUNT(*) FILTER (WHERE vr.status = 'PENDING_PAYMENT' OR vr.status = 'PENDING_PAYMENT_APPROVAL') as total_pending,
+            COUNT(*) FILTER (WHERE vr.status = 'PENDING_PAYMENT' OR vr.status = 'PAYMENT_APPROVED') as total_pending,
             COUNT(*) FILTER (WHERE vr.status = 'COMPLETED') as total_completed,
             COUNT(*) FILTER (WHERE vr.status = 'REJECTED') as total_rejected,
             COALESCE(SUM(vr.amount_payable), 0) as total_payment
@@ -1091,6 +1112,36 @@ def get_agency_detail(agency_id: str, admin=Depends(get_current_admin), conn=Dep
             "fileSize": id_proof["file_size"],
         } if id_proof else None,
     }
+
+
+@router.get("/agencies/{agency_id}/id-proof/{attachment_id}")
+def get_agency_id_proof(agency_id: str, attachment_id: str, conn=Depends(get_db)):
+    """Serve an agency's ID proof attachment file."""
+    attachment = execute_query(
+        conn,
+        "SELECT * FROM attachments WHERE id = %s AND agency_id = %s AND file_category = 'id_proof'",
+        (attachment_id, agency_id),
+        fetch_one=True,
+    )
+    if not attachment:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+
+    file_path = os.path.join(UPLOAD_DIR, attachment["file_path"])
+    if not os.path.exists(file_path):
+        raise HTTPException(status_code=404, detail="File not found on disk")
+
+    def _iter_file():
+        with open(file_path, "rb") as f:
+            while chunk := f.read(8192):
+                yield chunk
+
+    return StreamingResponse(
+        _iter_file(),
+        media_type=attachment.get("mime_type") or "application/octet-stream",
+        headers={
+            "Content-Disposition": f'inline; filename="{attachment.get("original_name") or "id_proof"}"',
+        },
+    )
 
 
 @router.patch("/agencies/{agency_id}/update")

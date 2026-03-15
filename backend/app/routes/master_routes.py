@@ -183,14 +183,25 @@ def create_programme(data: Dict[str, Any] = Body(...), admin=Depends(get_current
         raise HTTPException(status_code=403, detail="Super admin only")
     name = data.get("name", "").strip()
     school_id = data.get("school_id")
-    campus_id = data.get("campus_id")
-    if not name or not school_id or not campus_id:
-        raise HTTPException(status_code=400, detail="name, school_id, and campus_id are required")
-    row = execute_query(conn, "INSERT INTO programmes (name, school_id, campus_id) VALUES (%s, %s, %s) RETURNING id, name, school_id, campus_id", (name, school_id, campus_id), fetch_one=True)
-    # Ensure school_campus link exists
-    execute_query(conn, "INSERT INTO school_campuses (school_id, campus_id) VALUES (%s, %s) ON CONFLICT DO NOTHING", (school_id, campus_id))
-    conn.commit()
-    return {"id": row["id"], "name": row["name"], "schoolId": row["school_id"], "campusId": row["campus_id"]}
+    campus_ids = data.get("campus_ids")  # list of campus IDs
+    campus_id = data.get("campus_id")    # single campus ID (backward compat)
+    if campus_ids and isinstance(campus_ids, list):
+        if not name or not school_id:
+            raise HTTPException(status_code=400, detail="name and school_id are required")
+        created = []
+        for cid in campus_ids:
+            row = execute_query(conn, "INSERT INTO programmes (name, school_id, campus_id) VALUES (%s, %s, %s) RETURNING id, name, school_id, campus_id", (name, school_id, cid), fetch_one=True)
+            execute_query(conn, "INSERT INTO school_campuses (school_id, campus_id) VALUES (%s, %s) ON CONFLICT DO NOTHING", (school_id, cid))
+            created.append({"id": row["id"], "name": row["name"], "schoolId": row["school_id"], "campusId": row["campus_id"]})
+        conn.commit()
+        return created
+    else:
+        if not name or not school_id or not campus_id:
+            raise HTTPException(status_code=400, detail="name, school_id, and campus_id are required")
+        row = execute_query(conn, "INSERT INTO programmes (name, school_id, campus_id) VALUES (%s, %s, %s) RETURNING id, name, school_id, campus_id", (name, school_id, campus_id), fetch_one=True)
+        execute_query(conn, "INSERT INTO school_campuses (school_id, campus_id) VALUES (%s, %s) ON CONFLICT DO NOTHING", (school_id, campus_id))
+        conn.commit()
+        return {"id": row["id"], "name": row["name"], "schoolId": row["school_id"], "campusId": row["campus_id"]}
 
 
 @router.patch("/admin/programmes/{programme_id}")
