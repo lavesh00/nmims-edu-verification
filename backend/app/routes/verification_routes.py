@@ -361,14 +361,14 @@ def get_my_requests(current_user=Depends(get_current_user_or_agency), conn=Depen
     if current_user["type"] == "student":
         rows = execute_query(
             conn,
-            "SELECT * FROM verification_requests WHERE user_id = %s ORDER BY created_at DESC",
+            "SELECT * FROM verification_requests WHERE user_id = %s AND status != 'PENDING_PAYMENT' ORDER BY created_at DESC",
             (current_user["id"],),
             fetch_all=True,
         )
     else:
         rows = execute_query(
             conn,
-            "SELECT * FROM verification_requests WHERE agency_id = %s ORDER BY created_at DESC",
+            "SELECT * FROM verification_requests WHERE agency_id = %s AND status != 'PENDING_PAYMENT' ORDER BY created_at DESC",
             (current_user["id"],),
             fetch_all=True,
         )

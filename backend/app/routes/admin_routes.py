@@ -64,7 +64,7 @@ def get_all_requests(
     conn=Depends(get_db),
 ):
     """Get all verification requests with filters and pagination."""
-    where_clauses = []
+    where_clauses = ["vr.status != 'PENDING_PAYMENT'"]
     params = []
 
     if status:
@@ -827,7 +827,7 @@ def get_reports(
     conn=Depends(get_db),
 ):
     """Get report data with filters."""
-    where = []
+    where = ["vr.status != 'PENDING_PAYMENT'"]
     params = []
 
     if status:
@@ -863,7 +863,7 @@ def get_reports(
         conn,
         f"""SELECT
             COUNT(*) as total,
-            COUNT(*) FILTER (WHERE vr.status = 'PENDING_PAYMENT' OR vr.status = 'PAYMENT_APPROVED') as total_pending,
+            COUNT(*) FILTER (WHERE vr.status = 'PAYMENT_APPROVED') as total_pending,
             COUNT(*) FILTER (WHERE vr.status = 'COMPLETED') as total_completed,
             COUNT(*) FILTER (WHERE vr.status = 'REJECTED') as total_rejected,
             COALESCE(SUM(vr.amount_payable), 0) as total_payment
