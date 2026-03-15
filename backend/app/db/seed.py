@@ -37,73 +37,9 @@ def run_schema(conn):
 
 
 def run_migrations(conn):
-    """Run incremental migrations for existing databases that may be missing newer columns."""
-    migrations = [
-        # Add tracking_number column to verification_requests if it doesn't exist
-        """
-        DO $$
-        BEGIN
-            IF NOT EXISTS (
-                SELECT 1 FROM information_schema.columns
-                WHERE table_name = 'verification_requests' AND column_name = 'tracking_number'
-            ) THEN
-                ALTER TABLE verification_requests ADD COLUMN tracking_number VARCHAR(20) UNIQUE;
-                RAISE NOTICE 'Added tracking_number column to verification_requests';
-            END IF;
-        END $$;
-        """,
-        # GrayQuest payment gateway columns on payments table
-        "ALTER TABLE payments ADD COLUMN IF NOT EXISTS gq_application_code VARCHAR(100);",
-        "ALTER TABLE payments ADD COLUMN IF NOT EXISTS gq_order_code VARCHAR(200);",
-        "ALTER TABLE payments ADD COLUMN IF NOT EXISTS gq_reference_id VARCHAR(200);",
-        "ALTER TABLE payments ADD COLUMN IF NOT EXISTS gq_redirection_url TEXT;",
-        "ALTER TABLE payments ADD COLUMN IF NOT EXISTS gq_payment_method VARCHAR(50);",
-        "ALTER TABLE payments ADD COLUMN IF NOT EXISTS gq_payment_code VARCHAR(200);",
-        "ALTER TABLE payments ADD COLUMN IF NOT EXISTS gq_bank_reference_id VARCHAR(200);",
-        "ALTER TABLE payments ADD COLUMN IF NOT EXISTS invoice_number VARCHAR(50);",
-        "ALTER TABLE payments ADD COLUMN IF NOT EXISTS invoice_generated_at TIMESTAMPTZ;",
-        # Payment webhook logs table
-        """
-        CREATE TABLE IF NOT EXISTS payment_webhook_logs (
-            id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-            event           VARCHAR(100) NOT NULL,
-            reference_id    VARCHAR(200),
-            application_code VARCHAR(100),
-            order_code      VARCHAR(200),
-            payment_status  VARCHAR(50),
-            amount          NUMERIC(10,2),
-            raw_payload     JSONB NOT NULL,
-            source_ip       VARCHAR(45),
-            processed       BOOLEAN NOT NULL DEFAULT FALSE,
-            created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
-        """,
-        # GrayQuest indexes
-        "CREATE INDEX IF NOT EXISTS idx_pay_gq_ref ON payments(gq_reference_id);",
-        "CREATE INDEX IF NOT EXISTS idx_pay_gq_app ON payments(gq_application_code);",
-        "CREATE INDEX IF NOT EXISTS idx_pay_invoice ON payments(invoice_number);",
-        "CREATE INDEX IF NOT EXISTS idx_whl_event ON payment_webhook_logs(event);",
-        "CREATE INDEX IF NOT EXISTS idx_whl_ref ON payment_webhook_logs(reference_id);",
-        "CREATE INDEX IF NOT EXISTS idx_whl_app ON payment_webhook_logs(application_code);",
-        # Forwarded to admin column
-        "ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS forwarded_to_admin_id UUID REFERENCES admin_users(id);",
-        # Update fee rules to match required amounts
-        """
-        DO $$
-        BEGIN
-            UPDATE fee_rules SET base_amount = 4000.00 WHERE request_type = 'Regular' AND min_years_ago = 0 AND max_years_ago = 3 AND base_amount != 4000.00;
-            UPDATE fee_rules SET base_amount = 5000.00 WHERE request_type = 'Regular' AND min_years_ago = 4 AND max_years_ago = 5 AND base_amount != 5000.00;
-            UPDATE fee_rules SET base_amount = 6000.00 WHERE request_type = 'Regular' AND min_years_ago = 6 AND max_years_ago = 10 AND base_amount != 6000.00;
-            UPDATE fee_rules SET base_amount = 8000.00 WHERE request_type = 'Regular' AND min_years_ago = 11 AND base_amount != 8000.00;
-            UPDATE fee_rules SET base_amount = 10000.00 WHERE request_type = 'Urgent' AND base_amount != 10000.00;
-        END $$;
-        """,
-    ]
-    with conn.cursor() as cur:
-        for migration_sql in migrations:
-            cur.execute(migration_sql)
-    conn.commit()
-    print("[OK] Migrations applied.")
+    """No-op — all columns/tables are now defined in schema.sql.
+    Kept for backward compatibility with the main() call sequence."""
+    print("[OK] No migrations needed (schema.sql is up-to-date).")
 
 
 def seed_master_data(conn):
