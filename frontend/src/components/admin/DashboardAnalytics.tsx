@@ -170,10 +170,14 @@ const DashboardAnalytics = () => {
 
       {/* KPI Cards */}
       <h2 className="text-xl font-bold">Quick Overview</h2>
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
         <KPICard label="Total Requests" value={kpi?.totalRequests || 0} color="#8B0000" icon="📊" />
-        <KPICard label="Pending Approvals" value={kpi?.pendingRequests || 0} color="#f59e0b" icon="⏳" />
-        <KPICard label="Approved Requests" value={kpi?.approvedRequests || 0} color="#22c55e" icon="✅" />
+        <KPICard label="Completed Count" value={kpi?.approvedRequests || 0} color="#22c55e" icon="✅" />
+        <KPICard label="Pending Count" value={kpi?.pendingRequests || 0} color="#f59e0b" icon="⏳" />
+        <KPICard label="Rejected Count" value={kpi?.rejectedRequests || 0} color="#ef4444" icon="❌" />
+        <KPICard label="In Process Count" value={kpi?.inProcessRequests || 0} color="#3b82f6" icon="🔄" />
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
         <KPICard label="Revenue Collected" value={`₹${(kpi?.totalRevenue || 0).toLocaleString("en-IN")}`} color="#16a34a" icon="💰" />
       </div>
 

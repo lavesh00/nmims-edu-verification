@@ -377,7 +377,10 @@ const AdminDashboardPage = () => {
                   <input type="text" value={filters.name} onChange={(e) => setFilters({ ...filters, name: e.target.value })} className="form-input" placeholder="Student Name" />
                 </div>
               </div>
-              <button onClick={handleApplyFilters} className="mt-4 btn-primary">Apply Filters</button>
+              <div className="mt-4 flex gap-2">
+                <button onClick={handleApplyFilters} className="btn-primary">Apply Filters</button>
+                <button onClick={() => { setFilters({ from_date: "", to_date: "", school_id: "", sap_no: "", name: "" }); fetchVerificationRequests(); }} className="btn-secondary">Reset</button>
+              </div>
             </div>
 
             <h1 className="text-2xl font-bold mb-8">All Verification Requests</h1>
@@ -399,6 +402,7 @@ const AdminDashboardPage = () => {
                       <th>Year</th>
                       <th>Amount</th>
                       <th>Status</th>
+                      <th>Remarks</th>
                       <th>Action</th>
                     </tr>
                   </thead>
@@ -414,6 +418,7 @@ const AdminDashboardPage = () => {
                         <td>{req.yearOfPassing || "-"}</td>
                         <td>Rs. {req.amountPayable ?? 0}/-</td>
                         <td><StatusBadge status={req.status} /></td>
+                        <td className="max-w-[200px] text-xs text-gray-600">{req.status === "REJECTED" && req.rejectionReason ? req.rejectionReason : "-"}</td>
                         <td>
                           <button onClick={() => navigate(`/admin/verification/${req.id}`)} className="btn-primary btn-sm">View/Process</button>
                         </td>
@@ -536,21 +541,7 @@ const AdminDashboardPage = () => {
                                 </AlertDialog>
                               </>
                             )}
-                            <AlertDialog>
-                              <AlertDialogTrigger asChild>
-                                <button className="btn-secondary btn-sm">Delete</button>
-                              </AlertDialogTrigger>
-                              <AlertDialogContent>
-                                <AlertDialogHeader>
-                                  <AlertDialogTitle>Delete Agency?</AlertDialogTitle>
-                                  <AlertDialogDescription>This will permanently delete the agency and all their verification requests.</AlertDialogDescription>
-                                </AlertDialogHeader>
-                                <div className="flex gap-3">
-                                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                  <AlertDialogAction onClick={() => handleDeleteAgency(a.id)} className="btn-destructive">Delete</AlertDialogAction>
-                                </div>
-                              </AlertDialogContent>
-                            </AlertDialog>
+                            <button className="btn-secondary btn-sm opacity-50 cursor-not-allowed" disabled title="Delete is disabled">Delete</button>
                           </td>
                         </tr>
                       );
@@ -855,21 +846,7 @@ const AdminDashboardPage = () => {
                         {isSuperAdmin && (
                           <td>
                             {a.id !== user?.id && (
-                              <AlertDialog>
-                                <AlertDialogTrigger asChild>
-                                  <button className="btn-destructive btn-sm">Delete</button>
-                                </AlertDialogTrigger>
-                                <AlertDialogContent>
-                                  <AlertDialogHeader>
-                                    <AlertDialogTitle>Delete Admin?</AlertDialogTitle>
-                                    <AlertDialogDescription>This will permanently delete admin '{a.username}'.</AlertDialogDescription>
-                                  </AlertDialogHeader>
-                                  <div className="flex gap-3">
-                                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                    <AlertDialogAction onClick={() => handleDeleteAdmin(a.id)} className="btn-destructive">Delete</AlertDialogAction>
-                                  </div>
-                                </AlertDialogContent>
-                              </AlertDialog>
+                              <button className="btn-secondary btn-sm opacity-50 cursor-not-allowed" disabled title="Delete is disabled">Delete</button>
                             )}
                           </td>
                         )}

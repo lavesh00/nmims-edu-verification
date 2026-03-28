@@ -123,6 +123,7 @@ const ThirdPartyDashboardPage = () => {
                     <th>Status</th>
                     <th>Requested Date</th>
                     <th>Invoice</th>
+                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -138,6 +139,9 @@ const ThirdPartyDashboardPage = () => {
                       <td>{app.requestType || "-"}</td>
                       <td>
                         <StatusBadge status={app.status} />
+                        {app.status === "REJECTED" && app.rejectionReason && (
+                          <p className="text-xs text-red-600 mt-1">{app.rejectionReason}</p>
+                        )}
                       </td>
                       <td>{formatDate(app.createdAt)}</td>
                       <td>
@@ -148,6 +152,28 @@ const ThirdPartyDashboardPage = () => {
                           <Download size={14} />
                           Download
                         </button>
+                      </td>
+                      <td>
+                        {app.status === "REJECTED" ? (
+                          <button
+                            onClick={() => navigate(`/resubmit?tracking=${app.trackingNumber}&email=${app.receiverEmail || ""}`)}
+                            className="btn-primary btn-sm text-xs"
+                          >
+                            Resubmit
+                          </button>
+                        ) : app.status === "COMPLETED" ? (
+                          <span className="text-xs text-green-600 font-medium">Completed</span>
+                        ) : (
+                          <button
+                            onClick={() => {
+                              sessionStorage.setItem("trackedRequest", JSON.stringify(app));
+                              navigate("/track-status");
+                            }}
+                            className="btn-secondary btn-sm text-xs"
+                          >
+                            Track
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}

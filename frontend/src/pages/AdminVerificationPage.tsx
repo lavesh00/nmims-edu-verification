@@ -16,15 +16,13 @@ const AdminVerificationPage = () => {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [action, setAction] = useState<"approved" | "not-approved" | "forward" | null>(null);
-  const [selectedAdminId, setSelectedAdminId] = useState<string>("");
+  const [forwardEmail, setForwardEmail] = useState<string>("");
   const [rejectionReason, setRejectionReason] = useState<string>("");
   const [approvalFile, setApprovalFile] = useState<File | null>(null);
-  const [admins, setAdmins] = useState<any[]>([]);
 
   useEffect(() => {
     if (!id) return;
     fetchRequest();
-    fetchAdmins();
   }, [id]);
 
   const fetchRequest = async () => {
@@ -40,15 +38,6 @@ const AdminVerificationPage = () => {
       });
     } finally {
       setLoading(false);
-    }
-  };
-
-  const fetchAdmins = async () => {
-    try {
-      const res = await adminApi.getAdmins();
-      setAdmins(res.admins || res || []);
-    } catch (err: any) {
-      // Silently fail - forward option just won't have admins
     }
   };
 
@@ -113,28 +102,21 @@ const AdminVerificationPage = () => {
 
         navigate("/admin/dashboard");
       } else if (action === "forward") {
-        if (!selectedAdminId) {
+        if (!forwardEmail.trim()) {
           toast({
-            title: "Missing Reviewer",
-            description: "Please select an admin to forward the request to.",
+            title: "Missing Email",
+            description: "Please enter an email address to forward the request to.",
             variant: "destructive",
           });
           setSubmitting(false);
           return;
         }
 
-        await adminApi.forwardForReview(id, { admin_ids: [selectedAdminId] });
-
-        const selectedAdmin = admins.find(
-          (a: any) => String(a.id || a._id) === selectedAdminId
-        );
-        const adminLabel = selectedAdmin
-          ? selectedAdmin.full_name || selectedAdmin.username || selectedAdmin.email
-          : selectedAdminId;
+        await adminApi.forwardForReview(id, { emails: [forwardEmail.trim()] });
 
         toast({
           title: "Forwarded for Review",
-          description: `Request forwarded to ${adminLabel}.`,
+          description: `Request forwarded to ${forwardEmail.trim()}. They will receive a tracking link via email.`,
         });
 
         navigate("/admin/dashboard");
@@ -372,58 +354,33 @@ const AdminVerificationPage = () => {
           </a>
         )}
 
-        {/* Approval Options */}
-        <div className="form-section">
-          <div className="space-y-3">
-            <div className="flex items-center">
-              <input
-                type="radio"
-                id="approved"
-                name="approval"
-                value="approved"
-                checked={action === "approved"}
-                onChange={() => setAction("approved")}
-                className="mr-3"
-              />
-              <label htmlFor="approved" className="cursor-pointer font-medium">
-                Approved - Upload Verification Document
-              </label>
-            </div>
-            <div className="flex items-center">
-              <input
-                type="radio"
-                id="not_approved"
-                name="approval"
-                value="not_approved"
-                checked={action === "not-approved"}
-                onChange={() => setAction("not-approved")}
-                className="mr-3"
-              />
-              <label htmlFor="not_approved" className="cursor-pointer font-medium">
-                Not Approved - Generate Rejection Document
-              </label>
-            </div>
-            <div className="flex items-center">
-              <input
-                type="radio"
-                id="forward"
-                name="approval"
-                value="forward"
-                checked={action === "forward"}
-                onChange={() => setAction("forward")}
-                className="mr-3"
-              />
-              <label htmlFor="forward" className="cursor-pointer font-medium">
-                Forward for review
-              </label>
-            </div>
+        {/* Status Info for Completed/Rejected */}
+        {request.status === "COMPLETED" && (
+          <div className="form-section border-l-4 border-l-green-600 bg-green-50">
+            <p className="font-semibold text-green-800">Completed</p>
+            <p className="text-sm text-green-700 mt-1">
+              This request has been approved and the verification document has been sent.
+              {request.verificationDate && ` Verified on: ${formatDate(request.verificationDate)}`}
+            </p>
           </div>
-        </div>
+        )}
 
-        {/* Approval File Upload Section */}
-        {action === "approved" && (
-          <div className="form-section border-l-4 border-l-green-600">
-            <label className="form-label">Upload Verification Document:</label>
+        {request.status === "REJECTED" && (
+          <div className="form-section border-l-4 border-l-destructive bg-red-50">
+            <p className="font-semibold text-red-800">Rejected</p>
+            {request.rejectionReason && (
+              <p className="text-sm text-red-700 mt-1"><strong>Reason:</strong> {request.rejectionReason}</p>
+            )}
+            {request.verificationDate && (
+              <p className="text-sm text-red-700 mt-1"><strong>Rejected on:</strong> {formatDate(request.verificationDate)}</p>
+            )}
+          </div>
+        )}
+
+        {/* Re-upload option for completed/rejected requests */}
+        {(request.status === "COMPLETED" || request.status === "REJECTED") && (
+          <div className="form-section border-l-4 border-l-blue-500">
+            <label className="form-label">Re-upload Verification Document (overwrites previous):</label>
             <input
               type="file"
               className="form-input"
@@ -431,73 +388,104 @@ const AdminVerificationPage = () => {
               onChange={(e) => setApprovalFile(e.target.files?.[0] || null)}
             />
             {approvalFile && (
-              <p className="text-xs text-muted-foreground mt-2">
-                Selected: {approvalFile.name}
-              </p>
+              <p className="text-xs text-muted-foreground mt-2">Selected: {approvalFile.name}</p>
             )}
-            <p className="text-xs text-muted-foreground mt-2">
-              Upload the verification document. It will be shared with the applicant via email.
-            </p>
+            <div className="flex gap-2 mt-3">
+              <button
+                onClick={async () => {
+                  if (!approvalFile || !id) return;
+                  setSubmitting(true);
+                  try {
+                    const formData = new FormData();
+                    formData.append("document", approvalFile);
+                    await adminApi.approveVerification(id, formData);
+                    toast({ title: "Document Re-uploaded", description: "Verification document has been updated and email sent." });
+                    fetchRequest();
+                    setApprovalFile(null);
+                  } catch (err: any) {
+                    toast({ title: "Error", description: err.message || "Failed to re-upload", variant: "destructive" });
+                  } finally { setSubmitting(false); }
+                }}
+                disabled={!approvalFile || submitting}
+                className="btn-primary btn-sm"
+              >
+                {submitting ? "Uploading..." : "Re-upload Document"}
+              </button>
+            </div>
           </div>
         )}
 
-        {/* Rejection Reason Section */}
-        {action === "not-approved" && (
-          <div className="form-section border-l-4 border-l-destructive">
-            <label className="form-label">Reason for Rejection:</label>
-            <textarea
-              value={rejectionReason}
-              onChange={(e) => setRejectionReason(e.target.value)}
-              placeholder="Enter reason for rejection (will appear on rejection document)..."
-              className="form-textarea"
-              rows={4}
-            />
-            <p className="text-xs text-muted-foreground mt-2">
-              This reason will be included in the rejection document sent to the student.
-            </p>
-          </div>
+        {/* Approval Options — only show for non-completed/non-rejected */}
+        {request.status !== "COMPLETED" && request.status !== "REJECTED" && (
+          <>
+            <div className="form-section">
+              <div className="space-y-3">
+                <div className="flex items-center">
+                  <input type="radio" id="approved" name="approval" value="approved" checked={action === "approved"} onChange={() => setAction("approved")} className="mr-3" />
+                  <label htmlFor="approved" className="cursor-pointer font-medium">Approved - Upload Verification Document</label>
+                </div>
+                <div className="flex items-center">
+                  <input type="radio" id="not_approved" name="approval" value="not_approved" checked={action === "not-approved"} onChange={() => setAction("not-approved")} className="mr-3" />
+                  <label htmlFor="not_approved" className="cursor-pointer font-medium">Not Approved - Generate Rejection Document</label>
+                </div>
+                <div className="flex items-center">
+                  <input type="radio" id="forward" name="approval" value="forward" checked={action === "forward"} onChange={() => setAction("forward")} className="mr-3" />
+                  <label htmlFor="forward" className="cursor-pointer font-medium">Forward for review</label>
+                </div>
+              </div>
+            </div>
+
+            {/* Approval File Upload Section */}
+            {action === "approved" && (
+              <div className="form-section border-l-4 border-l-green-600">
+                <label className="form-label">Upload Verification Document:</label>
+                <input type="file" className="form-input" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" onChange={(e) => setApprovalFile(e.target.files?.[0] || null)} />
+                {approvalFile && <p className="text-xs text-muted-foreground mt-2">Selected: {approvalFile.name}</p>}
+                <p className="text-xs text-muted-foreground mt-2">Upload the verification document. It will be shared with the applicant via email.</p>
+              </div>
+            )}
+
+            {/* Rejection Reason Section */}
+            {action === "not-approved" && (
+              <div className="form-section border-l-4 border-l-destructive">
+                <label className="form-label">Reason for Rejection:</label>
+                <textarea value={rejectionReason} onChange={(e) => setRejectionReason(e.target.value)} placeholder="Enter reason for rejection (will appear on rejection document)..." className="form-textarea" rows={4} />
+                <p className="text-xs text-muted-foreground mt-2">This reason will be included in the rejection document sent to the student.</p>
+              </div>
+            )}
+
+            {/* Forward - Free text email field */}
+            {action === "forward" && (
+              <div className="form-section border-l-4 border-l-primary">
+                <label className="form-label">Enter Email to Forward To:</label>
+                <input
+                  type="email"
+                  value={forwardEmail}
+                  onChange={(e) => setForwardEmail(e.target.value)}
+                  placeholder="reviewer@example.com"
+                  className="form-input"
+                />
+                <p className="text-xs text-muted-foreground mt-2">
+                  Enter any email address (school team, admin, etc.). They will receive a tracking link to view all application details.
+                </p>
+              </div>
+            )}
+
+            {/* Submit Button */}
+            <div className="flex justify-center pb-8">
+              <button onClick={handleSubmit} disabled={submitting} className="btn-primary px-12">
+                {submitting ? "Processing..." : "Submit"}
+              </button>
+            </div>
+          </>
         )}
 
-        {/* Forward Admin Selection Section */}
-        {action === "forward" && (
-          <div className="form-section border-l-4 border-l-primary">
-            <label className="form-label">Select Admin to Forward To:</label>
-            <select
-              value={selectedAdminId}
-              onChange={(e) => setSelectedAdminId(e.target.value)}
-              className="form-input"
-            >
-              <option value="">-- Select an admin --</option>
-              {admins.map((admin: any) => (
-                <option key={admin.id || admin._id} value={String(admin.id || admin._id)}>
-                  {admin.full_name || admin.username} {admin.email ? `(${admin.email})` : ""}
-                </option>
-              ))}
-            </select>
-            <p className="text-xs text-muted-foreground mt-2">
-              Select an admin user to forward this request for review.
-            </p>
-          </div>
-        )}
-
-        {/* Submit Button */}
+        {/* Back to Dashboard */}
         <div className="flex justify-center pb-8">
-          <button
-            onClick={handleSubmit}
-            disabled={submitting}
-            className="btn-primary px-12"
-          >
-            {submitting ? "Processing..." : "Submit"}
+          <button onClick={() => navigate("/admin/dashboard")} className="btn-secondary px-8">
+            ← Back to Dashboard
           </button>
         </div>
-
-        {/* Note at bottom */}
-        <p className="text-center text-sm text-muted-foreground mt-6">
-          Admin uploads verification document manually, which is shared with the applicant via email
-        </p>
-        <p className="text-center text-sm text-muted-foreground mt-2">
-          Student will receive approval/rejection document on their registered email ID
-        </p>
       </main>
 
       <PortalFooter />

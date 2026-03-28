@@ -28,6 +28,7 @@ import AdminDashboardPage from "./pages/AdminDashboardPage";
 import AdminVerificationPage from "./pages/AdminVerificationPage";
 import AdminReportsPage from "./pages/AdminReportsPage";
 
+import ResetPasswordPage from "./pages/ResetPasswordPage";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -72,6 +73,9 @@ const App = () => (
 
             {/* Resubmit rejected application — no auth, accessed via email link */}
             <Route path="/resubmit" element={<ResubmitPage />} />
+
+            {/* Reset Password - public */}
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
 
             {/* Third Party Flow - Login pages are public */}
             <Route path="/third-party/login" element={<ThirdPartyLoginPage />} />

@@ -151,6 +151,11 @@ const ThirdPartyApplyPage = () => {
     } else if (field === "campusId") {
       setFormData((prev) => ({ ...prev, [field]: value, programmeId: "" }));
     }
+    // Auto-select record type based on year
+    if (field === "yearOfPassing" && value) {
+      const year = Number(value);
+      setRecordType(year < 2014 ? "old" : "new");
+    }
   };
 
   const handleProceedPayment = () => {
@@ -217,7 +222,8 @@ const ThirdPartyApplyPage = () => {
         description: "You will be redirected to the payment gateway...",
       });
 
-      // Redirect to GrayQuest payment page
+      // Clear draft and redirect to GrayQuest payment page
+      localStorage.removeItem("thirdPartyDraft");
       window.location.href = paymentRes.redirect_url;
     } catch (err: any) {
       toast({
@@ -229,6 +235,31 @@ const ThirdPartyApplyPage = () => {
       setSubmitting(false);
     }
   };
+
+  const handleSaveDraft = () => {
+    const draft = { formData, recordType, feeType };
+    localStorage.setItem("thirdPartyDraft", JSON.stringify(draft));
+    toast({ title: "Draft Saved", description: "Your information has been saved. You can continue later." });
+  };
+
+  // Auto-save to localStorage on form changes (protects against network issues / window close)
+  useEffect(() => {
+    const draft = { formData, recordType, feeType };
+    localStorage.setItem("thirdPartyDraft", JSON.stringify(draft));
+  }, [formData, recordType, feeType]);
+
+  // Restore draft on mount
+  useEffect(() => {
+    const saved = localStorage.getItem("thirdPartyDraft");
+    if (saved) {
+      try {
+        const draft = JSON.parse(saved);
+        if (draft.formData) setFormData(draft.formData);
+        if (draft.recordType) setRecordType(draft.recordType);
+        if (draft.feeType) setFeeType(draft.feeType);
+      } catch { /* ignore parse errors */ }
+    }
+  }, []);
 
   const handleLogout = () => {
     logout();
@@ -257,30 +288,41 @@ const ThirdPartyApplyPage = () => {
           Education Verification Request
         </h2>
 
-        {/* RECORD TYPE */}
+        {/* YEAR & RECORD TYPE */}
         <div className="form-section">
-          <h3 className="font-semibold mb-4">
-            Select Record Type
-          </h3>
-
-          <div className="flex gap-6">
-            <label className="flex items-center gap-2">
-              <input
-                type="radio"
-                checked={recordType === "new"}
-                onChange={() => setRecordType("new")}
-              />
-              <span>New Record</span>
-            </label>
-
-            <label className="flex items-center gap-2">
-              <input
-                type="radio"
-                checked={recordType === "old"}
-                onChange={() => setRecordType("old")}
-              />
-              <span>Old Record</span>
-            </label>
+          <h3 className="font-semibold mb-4">Year of Passing & Record Type</h3>
+          <div className="grid md:grid-cols-2 gap-4">
+            <div>
+              <label className="form-label">Year of Passing *</label>
+              <select
+                className="form-select"
+                value={formData.yearOfPassing}
+                onChange={(e) => handleChange("yearOfPassing", e.target.value)}
+              >
+                <option value="">Select Year</option>
+                {years.map((y) => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
+              </select>
+              {formData.yearOfPassing && (
+                <p className="text-xs text-muted-foreground mt-1">
+                  Auto-selected: {Number(formData.yearOfPassing) < 2014 ? "Old" : "New"} Record
+                </p>
+              )}
+            </div>
+            <div>
+              <label className="form-label">Record Type</label>
+              <div className="flex gap-6 mt-2">
+                <label className="flex items-center gap-2">
+                  <input type="radio" checked={recordType === "new"} onChange={() => setRecordType("new")} />
+                  <span>New Record</span>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="radio" checked={recordType === "old"} onChange={() => setRecordType("old")} />
+                  <span>Old Record</span>
+                </label>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -383,24 +425,6 @@ const ThirdPartyApplyPage = () => {
                 </div>
 
                 <div>
-                  <label className="form-label">Year of Passing *</label>
-                  <select
-                    className="form-select"
-                    value={formData.yearOfPassing}
-                    onChange={(e) =>
-                      handleChange("yearOfPassing", e.target.value)
-                    }
-                  >
-                    <option value="">Select</option>
-                    {years.map((y) => (
-                      <option key={y} value={y}>
-                        {y}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
                   <label className="form-label">CGPA</label>
                   <input
                     className="form-input"
@@ -416,21 +440,23 @@ const ThirdPartyApplyPage = () => {
                   <input
                     className="form-input"
                     value={formData.stream}
-                    onChange={(e) =>
-                      handleChange("stream", e.target.value)
-                    }
+                    onChange={(e) => handleChange("stream", e.target.value)}
+                    placeholder="e.g. Science, Commerce, Arts"
                   />
                 </div>
 
                 <div>
                   <label className="form-label">Semester</label>
-                  <input
-                    className="form-input"
+                  <select
+                    className="form-select"
                     value={formData.semester}
-                    onChange={(e) =>
-                      handleChange("semester", e.target.value)
-                    }
-                  />
+                    onChange={(e) => handleChange("semester", e.target.value)}
+                  >
+                    <option value="">Select Semester</option>
+                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((s) => (
+                      <option key={s} value={String(s)}>Semester {s}</option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
@@ -533,7 +559,7 @@ const ThirdPartyApplyPage = () => {
               </div>
             </div>
 
-            <div className="flex gap-4 mt-6">
+            <div className="flex flex-wrap gap-3 mt-6">
               <button
                 onClick={handleProceedPayment}
                 className="btn-primary"
@@ -543,10 +569,18 @@ const ThirdPartyApplyPage = () => {
               </button>
 
               <button
+                onClick={handleSaveDraft}
+                className="btn-secondary"
+                disabled={submitting}
+              >
+                Save Draft
+              </button>
+
+              <button
                 onClick={() => navigate("/third-party/dashboard")}
                 className="btn-secondary"
               >
-                Cancel
+                Back to Home
               </button>
             </div>
           </>

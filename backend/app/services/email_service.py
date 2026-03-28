@@ -158,9 +158,12 @@ def send_verification_email(to_email: str, name: str, token: str = ""):
 
 
 def send_forward_email(to_emails: list, student_name: str, application_id: str, sender_name: str):
-    """Send forwarding notification to reviewers."""
+    """Send forwarding notification to reviewers with tracking link."""
     subject = f"NMIMS Verification - Application Forwarded for Review ({application_id[:8].upper()})"
+    from urllib.parse import urlencode
     for email in to_emails:
+        query = urlencode({"tracking": application_id, "email": email})
+        track_url = f"{FRONTEND_URL}/track-status?{query}"
         html = f"""
         <html><body style="font-family: Arial, sans-serif; margin: 20px;">
         <h2 style="color: #8B0000;">SVKM's NMIMS - Education Verification</h2>
@@ -171,7 +174,9 @@ def send_forward_email(to_emails: list, student_name: str, application_id: str, 
             <strong>Student:</strong> {student_name}<br>
             <strong>Forwarded by:</strong> {sender_name}
         </div>
-        <p>Please log in to the admin portal to review this application.</p>
+        <p>You can view the full application details using the link below:</p>
+        <p><a href="{track_url}" style="background: #8B0000; color: white; padding: 10px 24px; text-decoration: none; border-radius: 4px; display: inline-block; font-weight: bold;">View Application Details</a></p>
+        <p style="margin-top: 12px; font-size: 13px; color: #666;">Or copy this link: <a href="{track_url}">{track_url}</a></p>
         <p>Regards,<br>NMIMS Verification Team</p>
         </body></html>
         """

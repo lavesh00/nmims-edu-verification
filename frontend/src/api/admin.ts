@@ -20,7 +20,7 @@ export const adminApi = {
     if (params?.from_date) qs.append("from_date", params.from_date);
     if (params?.to_date) qs.append("to_date", params.to_date);
     if (params?.school_id) qs.append("school_id", String(params.school_id));
-    if (params?.sap_no) qs.append("sap_no", params.sap_no);
+    if (params?.sap_no) qs.append("student_number", params.sap_no);
     if (params?.name) qs.append("name", params.name);
     const q = qs.toString();
     return api.get(`/admin/verification-requests${q ? `?${q}` : ""}`);

@@ -196,7 +196,12 @@ const VerifyDocumentPage = () => {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="form-label">Semester</label>
-              <input type="text" placeholder="Semester" value={semester} onChange={(e) => setSemester(e.target.value)} className="form-input" />
+              <select value={semester} onChange={(e) => setSemester(e.target.value)} className="form-input">
+                <option value="">Select Semester</option>
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((s) => (
+                  <option key={s} value={String(s)}>Semester {s}</option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="form-label">Year of Passing<span className="text-red-500">*</span></label>
