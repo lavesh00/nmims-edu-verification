@@ -1,5 +1,8 @@
 """Authentication routes."""
+import uuid as _uuid
+from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, HTTPException, status, Request, Form, UploadFile, File
+from pydantic import BaseModel, EmailStr
 from typing import Optional
 import bcrypt as _bcrypt
 from slowapi import Limiter
@@ -298,3 +301,113 @@ def get_me(
         }
     else:
         raise HTTPException(status_code=401, detail="Invalid token")
+
+
+# ============================================================
+# PASSWORD RESET FLOW
+# ============================================================
+
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    new_password: str
+
+
+@router.post("/forgot-password")
+@limiter.limit("5/minute")
+def forgot_password(request: Request, data: ForgotPasswordRequest, conn=Depends(get_db)):
+    """Send password reset email. Works for admin, agency, and student users."""
+    from app.services.email_service import send_password_reset_email
+
+    email = data.email.strip().lower()
+    user_type = None
+    user_name = ""
+
+    # Check all user tables
+    admin = execute_query(conn, "SELECT id, full_name, email FROM admin_users WHERE LOWER(email) = %s AND is_active = TRUE", (email,), fetch_one=True)
+    if admin:
+        user_type = "admin"
+        user_name = admin.get("full_name") or "Admin"
+
+    if not user_type:
+        agency = execute_query(conn, "SELECT id, contact_first_name, contact_email FROM agencies WHERE LOWER(contact_email) = %s", (email,), fetch_one=True)
+        if agency:
+            user_type = "agency"
+            user_name = agency.get("contact_first_name") or "User"
+
+    if not user_type:
+        student = execute_query(conn, "SELECT id, first_name, email FROM users WHERE LOWER(email) = %s AND is_active = TRUE", (email,), fetch_one=True)
+        if student:
+            user_type = "student"
+            user_name = student.get("first_name") or "User"
+
+    # Always return success to prevent email enumeration
+    if not user_type:
+        return {"message": "If an account with that email exists, a password reset link has been sent."}
+
+    # Create reset token
+    token = _uuid.uuid4().hex
+    expires_at = datetime.now(timezone.utc) + timedelta(hours=1)
+
+    # Ensure password_reset_tokens table exists
+    execute_query(conn, """
+        CREATE TABLE IF NOT EXISTS password_reset_tokens (
+            id SERIAL PRIMARY KEY,
+            email VARCHAR(200) NOT NULL,
+            token VARCHAR(100) NOT NULL UNIQUE,
+            user_type VARCHAR(30) NOT NULL,
+            expires_at TIMESTAMPTZ NOT NULL,
+            used BOOLEAN NOT NULL DEFAULT FALSE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    """)
+
+    # Invalidate old tokens for this email
+    execute_query(conn, "UPDATE password_reset_tokens SET used = TRUE WHERE email = %s AND used = FALSE", (email,))
+
+    # Insert new token
+    execute_query(conn,
+        "INSERT INTO password_reset_tokens (email, token, user_type, expires_at) VALUES (%s, %s, %s, %s)",
+        (email, token, user_type, expires_at),
+    )
+    conn.commit()
+
+    # Send email
+    send_password_reset_email(email, user_name, token)
+
+    return {"message": "If an account with that email exists, a password reset link has been sent."}
+
+
+@router.post("/reset-password")
+@limiter.limit("5/minute")
+def reset_password(request: Request, data: ResetPasswordRequest, conn=Depends(get_db)):
+    """Reset password using token from email link."""
+    # Find valid token
+    token_row = execute_query(conn,
+        """SELECT * FROM password_reset_tokens
+           WHERE token = %s AND used = FALSE AND expires_at > NOW()""",
+        (data.token,),
+        fetch_one=True,
+    )
+    if not token_row:
+        raise HTTPException(status_code=400, detail="Invalid or expired reset link. Please request a new one.")
+
+    email = token_row["email"]
+    user_type = token_row["user_type"]
+    new_hash = bcrypt.hash(data.new_password)
+
+    # Update password in the correct table
+    if user_type == "admin":
+        execute_query(conn, "UPDATE admin_users SET password_hash = %s WHERE LOWER(email) = %s", (new_hash, email.lower()))
+    elif user_type == "agency":
+        execute_query(conn, "UPDATE agencies SET password_hash = %s WHERE LOWER(contact_email) = %s", (new_hash, email.lower()))
+    elif user_type == "student":
+        execute_query(conn, "UPDATE users SET password_hash = %s, updated_at = NOW() WHERE LOWER(email) = %s", (new_hash, email.lower()))
+
+    # Mark token as used
+    execute_query(conn, "UPDATE password_reset_tokens SET used = TRUE WHERE token = %s", (data.token,))
+    conn.commit()
+
+    return {"message": "Password has been reset successfully. You can now log in with your new password."}

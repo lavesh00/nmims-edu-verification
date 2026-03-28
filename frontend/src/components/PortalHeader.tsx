@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { useAuth } from "@/context/AuthContext";
 
 interface PortalHeaderProps {
   showLogout?: boolean;
@@ -7,6 +8,14 @@ interface PortalHeaderProps {
 }
 
 const PortalHeader = ({ showLogout, userType, onLogout }: PortalHeaderProps) => {
+  const { user, isAuthenticated } = useAuth();
+
+  // When logged in, Home goes to dashboard instead of landing page
+  const homeLink = isAuthenticated && user
+    ? user.userType === "admin" ? "/admin/dashboard"
+    : user.userType === "agency" ? "/third-party/dashboard"
+    : "/"
+    : "/";
   return (
     <header className="w-full">
       {/* TOP BAR — dark like nmims.edu */}
@@ -35,7 +44,7 @@ const PortalHeader = ({ showLogout, userType, onLogout }: PortalHeaderProps) => 
               </span>
             )}
             <Link
-              to="/"
+              to={homeLink}
               className="text-sm text-gray-200 hover:text-white transition-colors"
             >
               Home

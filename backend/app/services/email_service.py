@@ -268,3 +268,32 @@ def send_tracking_email(to_email: str, student_name: str, tracking_number: str, 
     </body></html>
     """
     _send_email(to_email, subject, html)
+
+
+def send_password_reset_email(to_email: str, user_name: str, token: str):
+    """Send password reset link via email."""
+    reset_url = f"{FRONTEND_URL}/reset-password?token={token}"
+    subject = "NMIMS Verification Portal - Password Reset Request"
+    html = f"""
+    <html><body style="font-family: Arial, sans-serif; margin: 20px;">
+    <h2 style="color: #8B0000;">SVKM's NMIMS - Password Reset</h2>
+    <p>Dear {user_name},</p>
+    <p>We received a request to reset your password for the NMIMS Education Verification Portal.</p>
+    <p>Click the button below to set a new password:</p>
+    <div style="text-align: center; margin: 24px 0;">
+        <a href="{reset_url}"
+           style="background: #8B0000; color: #fff; padding: 12px 32px; text-decoration: none;
+                  border-radius: 6px; font-weight: bold; display: inline-block;">
+            Reset My Password
+        </a>
+    </div>
+    <p style="font-size: 13px; color: #666;">
+        Or copy this link into your browser: <a href="{reset_url}">{reset_url}</a>
+    </p>
+    <p style="font-size: 13px; color: #888; margin-top: 16px;">
+        This link will expire in <strong>1 hour</strong>. If you did not request this reset, you can safely ignore this email.
+    </p>
+    <p>Regards,<br><strong>NMIMS Verification Team</strong></p>
+    </body></html>
+    """
+    _send_email(to_email, subject, html)
