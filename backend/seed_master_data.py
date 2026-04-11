@@ -2,10 +2,21 @@
 Seed script: Populate schools, campuses, school_campuses, and programmes
 from the NMIMS Excel file (NMIMS List _ Courses.xlsx).
 
+Strategy:
+  - Use a hard-coded canonical SCHOOLS list (matching Excel "All School List")
+    so the school↔campus matrix is deterministic, regardless of source quirks.
+  - UPSERT schools by `code`. UPSERT campuses by `name`. INSERT-OR-IGNORE
+    school_campuses links.
+  - Read all courses from "All Schools and Courses" + every per-school sheet.
+    Parse the trailing `(ABBREV-Campus)` token to find the school + campus.
+  - When a course's (abbrev, campus) does not match an existing school_campus
+    link (typo in source), fall back to a "sibling" school in the same family
+    (e.g. SAMSOE↔SOE, KPMSOL↔SOL, ASMSOC↔SOC) that DOES have that campus.
+  - Delete programmes that are not referenced by any verification_request, then
+    re-insert the cleaned list. Verification-request FKs are preserved.
+
 Usage:
   python seed_master_data.py [path_to_excel]
-
-Defaults to looking for the Excel file in common locations.
 Requires: openpyxl, psycopg2
 """
 import os
@@ -14,51 +25,194 @@ import re
 import psycopg2
 from psycopg2.extras import RealDictCursor
 
-# Try to find the Excel file
 EXCEL_PATHS = [
     os.path.join(os.path.dirname(__file__), "..", "NMIMS List _ Courses.xlsx"),
     r"C:\Users\asus\Downloads\NMIMS List _ Courses.xlsx",
 ]
 
+# ─────────────────────────────────────────────────────────────────────────────
+# Canonical schools (mirrors Excel "All School List", consolidated)
+# (code, full_name, [campuses])
+# ─────────────────────────────────────────────────────────────────────────────
+SCHOOLS = [
+    ("SBM", "School of Business Management",
+     ["Mumbai", "Bangalore", "Hyderabad", "Navi Mumbai", "Indore"]),
+    ("MPSTME", "Mukesh Patel School of Technology Management & Engineering",
+     ["Mumbai", "Shirpur"]),
+    ("STME", "School of Technology Management & Engineering",
+     ["Navi Mumbai", "Indore", "Hyderabad", "Chandigarh"]),
+    ("PDSE", "Pravin Dalal School of Entrepreneurship & Family Business Management",
+     ["Mumbai"]),
+    ("ASMSOC", "Anil Surendra Modi School of Commerce",
+     ["Mumbai"]),
+    ("SOC", "School of Commerce",
+     ["Bangalore", "Navi Mumbai", "Hyderabad", "Indore", "Chandigarh", "Dhule"]),
+    ("KPMSOL", "Kirit P. Mehta School of Law",
+     ["Mumbai"]),
+    ("SOL", "School of Law",
+     ["Bangalore", "Navi Mumbai", "Indore", "Hyderabad", "Chandigarh"]),
+    ("SPPSPTM", "Shobhaben Pratapbhai Patel School of Pharmacy & Technology Management",
+     ["Mumbai"]),
+    ("SPTM", "School of Pharmacy & Technology Management",
+     ["Shirpur", "Hyderabad", "Indore"]),
+    ("SDSOS", "Sunandan Divatia School of Science",
+     ["Mumbai"]),
+    ("SOS", "School of Science",
+     ["Hyderabad", "Navi Mumbai"]),
+    ("SAMSOE", "Sarla Anil Modi School of Economics",
+     ["Mumbai"]),
+    ("SOE", "School of Economics",
+     ["Bangalore"]),
+    ("BSSA", "Balwant Sheth School of Architecture",
+     ["Mumbai"]),
+    ("SODesign", "School of Design",
+     ["Mumbai"]),
+    ("JDSLA", "Jyoti Dalal School of Liberal Arts",
+     ["Mumbai"]),
+    ("SOPA", "School of Performing Arts",
+     ["Mumbai"]),
+    ("SOHM", "School of Hospitality Management",
+     ["Navi Mumbai"]),
+    ("SOMS", "School of Mathematics, Applied Statistics & Analytics",
+     ["Mumbai", "Navi Mumbai", "Hyderabad"]),
+    ("SOBA", "School of Branding and Advertising",
+     ["Mumbai"]),
+    ("CDOE", "Centre of Distance and Online Education",
+     ["Mumbai"]),
+    ("SOA", "School of Aviation",
+     ["Mumbai", "Shirpur"]),
+    ("CIED", "Centre for Interior Environment & Design",
+     ["Mumbai"]),
+]
+
+# Map the abbreviation found in a course string suffix → canonical school code
+ABBREV_TO_CODE = {
+    "SBM": "SBM",
+    "MPSTME": "MPSTME",
+    "STME": "STME",
+    "PDSE": "PDSE",
+    "ASMSOC": "ASMSOC",
+    "SOC": "SOC",
+    "SOL": "KPMSOL",       # SOL appears in Mumbai courses → Kirit P Mehta
+    "KPMSOL": "KPMSOL",
+    "SPPSPTM": "SPPSPTM",
+    "SPTM": "SPTM",
+    "SDSOS": "SDSOS",
+    "SOS": "SOS",
+    "SAMSOE": "SAMSOE",
+    "SOE": "SOE",
+    "BSSA": "BSSA",
+    "SODesign": "SODesign",
+    "Jyoti Dalal SLA": "JDSLA",
+    "JDSLA": "JDSLA",
+    "SOPA": "SOPA",
+    "SOHM": "SOHM",
+    "SOMS": "SOMS",
+    "SOBA": "SOBA",
+    "COE": "CDOE",
+    "NGA-SCE": "CDOE",
+    "CDOE": "CDOE",
+    "SAST": "SOA",         # Agriculture → School of Aviation/Agri Sciences (Shirpur)
+    "CIED": "CIED",
+}
+
+# School families — used as fallback when a course's parsed (abbrev, campus)
+# doesn't match the primary school's campus list. We walk the family in order.
+FAMILIES = {
+    "SBM": ["SBM"],
+    "MPSTME": ["MPSTME", "STME"],
+    "STME": ["STME", "MPSTME"],
+    "ASMSOC": ["ASMSOC", "SOC"],
+    "SOC": ["SOC", "ASMSOC"],
+    "KPMSOL": ["KPMSOL", "SOL"],
+    "SOL": ["SOL", "KPMSOL"],
+    "SPPSPTM": ["SPPSPTM", "SPTM"],
+    "SPTM": ["SPTM", "SPPSPTM"],
+    "SDSOS": ["SDSOS", "SOS"],
+    "SOS": ["SOS", "SDSOS"],
+    "SAMSOE": ["SAMSOE", "SOE"],
+    "SOE": ["SOE", "SAMSOE"],
+}
+
+# Normalise common campus name variants from the Excel
+CAMPUS_ALIASES = {
+    "bengaluru": "Bangalore",
+    "bengalaru": "Bangalore",
+    "bangalore": "Bangalore",
+    "mumbai": "Mumbai",
+    "navi mumbai": "Navi Mumbai",
+    "shirpur": "Shirpur",
+    "shipur": "Shirpur",  # source typo
+    "hyderabad": "Hyderabad",
+    "indore": "Indore",
+    "chandigarh": "Chandigarh",
+    "dhule": "Dhule",
+}
+
+# Per-sheet fallback: when a course on a school sheet has no parseable
+# (ABBREV-Campus) suffix, use the sheet name to infer the school.
+SHEET_TO_CODE = {
+    "SBM": "SBM",
+    "STME": "MPSTME",
+    "SOE": "SAMSOE",
+    "SOL": "KPMSOL",
+    "SOC": "ASMSOC",
+    "SDSOS": "SDSOS",
+    "SOMS": "SOMS",
+    "SOPA": "SOPA",
+    "SOHM": "SOHM",
+    "SOBA": "SOBA",
+    "BSSA": "BSSA",
+    "SODesign": "SODesign",
+    "Jyoti Dalal SLA": "JDSLA",
+    "NGA-SCE": "CDOE",
+    "COE": "CDOE",
+    "PDSE-Mumbai": "PDSE",
+    "CIED-Mumba": "CIED",
+    "SAST": "SOA",
+    "SPPSPTM": "SPPSPTM",
+}
+
+
+def normalise_campus(name: str) -> str:
+    return CAMPUS_ALIASES.get(name.strip().lower(), name.strip())
+
+
 def get_db_conn():
     db_url = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/nmims")
     return psycopg2.connect(db_url, cursor_factory=RealDictCursor)
 
-def parse_campus_names(campus_str: str) -> list:
-    """Extract campus names from strings like '(Mumbai, Shirpur)' or '(Bengalaru, Hyderabad, Navi Mumbai)'."""
-    campus_str = campus_str.strip()
-    # Remove outer parens
-    campus_str = campus_str.strip("() ")
-    if not campus_str:
-        return []
-    # Split by comma
-    names = [c.strip() for c in campus_str.split(",") if c.strip()]
-    # Normalize common variations
-    normalized = []
-    for n in names:
-        n = n.replace("Bengalaru", "Bangalore").replace("Bengaluru", "Bangalore")
-        normalized.append(n)
-    return normalized
 
-def parse_course_campus(course_name: str):
-    """Extract programme name and campus hint from course strings like 'MBA (SBM-Mumbai)'."""
-    # Pattern: Course Name (SCHOOL_CODE-Campus)
-    match = re.search(r'\(([^)]+)\)\s*$', course_name.strip())
-    if match:
-        inner = match.group(1)
-        # Check if it has a dash (school-campus pattern)
-        if '-' in inner:
-            parts = inner.rsplit('-', 1)
-            campus = parts[1].strip() if len(parts) > 1 else ""
-            return course_name.strip(), campus
-        else:
-            return course_name.strip(), ""
-    return course_name.strip(), ""
+def parse_course_suffix(course: str):
+    """Extract (clean_name, abbrev, campus) from a course string.
+
+    Examples:
+      'MBA (SBM-Mumbai)'                  → ('MBA', 'SBM', 'Mumbai')
+      'B.Com (Hons.) (ASMSOC-Mumbai)'     → ('B.Com (Hons.)', 'ASMSOC', 'Mumbai')
+      'Bachelor of Design (SODesign)'     → ('Bachelor of Design', 'SODesign', '')
+      'PG Diploma (NGA-SCE)'              → ('PG Diploma', 'NGA-SCE', '')
+    """
+    course = (course or "").strip()
+    m = re.search(r"\(([^()]+)\)\s*$", course)
+    if not m:
+        return course, "", ""
+    inner = m.group(1).strip()
+    clean = course[: m.start()].strip()
+    # Try ABBREV-Campus split
+    if "-" in inner:
+        # Take the LAST dash so abbreviations like NGA-SCE stay intact when
+        # they have no campus suffix. We only split if the right side looks
+        # like a campus (capitalised word(s)).
+        left, right = inner.rsplit("-", 1)
+        right_norm = normalise_campus(right)
+        if right_norm in {v for v in CAMPUS_ALIASES.values()}:
+            return clean, left.strip(), right_norm
+    return clean, inner, ""
+
 
 def main():
     from openpyxl import load_workbook
 
-    # Find Excel file
     excel_path = sys.argv[1] if len(sys.argv) > 1 else None
     if not excel_path:
         for p in EXCEL_PATHS:
@@ -75,204 +229,193 @@ def main():
     conn = get_db_conn()
     cur = conn.cursor()
 
-    # ========================================
-    # 1. Parse schools and campuses from "All School List" sheet
-    # ========================================
-    school_sheet = wb["All School List"]
-    schools_data = []  # (name, [campuses])
-    all_campus_names = set()
-
-    for row in school_sheet.iter_rows(min_row=2, values_only=True):
-        sr, name, campuses_str = row[0], row[1], row[2] if len(row) > 2 else ""
-        if not name or not str(sr).strip().isdigit():
-            continue
-        name = str(name).strip()
-        campuses_str = str(campuses_str or "").strip()
-        campus_list = parse_campus_names(campuses_str)
-        schools_data.append((name, campus_list))
-        all_campus_names.update(campus_list)
-
-    # Add any missing campuses from course data
-    all_campus_names.add("Mumbai")  # Ensure common ones exist
-    all_campus_names.add("Shirpur")
-    all_campus_names.add("Dhule")
-
-    print(f"Found {len(schools_data)} schools, {len(all_campus_names)} unique campuses")
-
-    # ========================================
-    # 2. Insert campuses
-    # ========================================
-    campus_id_map = {}  # name -> id
-    for campus_name in sorted(all_campus_names):
-        if not campus_name:
-            continue
+    # ────────────────────────────────────────────────────────────────────────
+    # 1. Upsert campuses
+    # ────────────────────────────────────────────────────────────────────────
+    all_campuses = sorted({c for _, _, cs in SCHOOLS for c in cs})
+    campus_id_map = {}
+    for cn in all_campuses:
         cur.execute(
-            "INSERT INTO campuses (name) VALUES (%s) ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id",
-            (campus_name,),
+            "INSERT INTO campuses (name) VALUES (%s) "
+            "ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name RETURNING id",
+            (cn,),
         )
-        row = cur.fetchone()
-        campus_id_map[campus_name] = row["id"]
+        campus_id_map[cn] = cur.fetchone()["id"]
+    print(f"Upserted {len(campus_id_map)} campuses")
 
-    print(f"Inserted/updated {len(campus_id_map)} campuses")
-
-    # ========================================
-    # 3. Insert schools and school_campuses
-    # ========================================
-    school_id_map = {}  # full_name -> id
-    # Create a code from the name
-    def make_code(name: str) -> str:
-        # Extract abbreviation from name or use first letters
-        words = name.replace("'", "").split()
-        if len(words) <= 3:
-            return "".join(w[0].upper() for w in words if w[0].isalpha())[:10]
-        # For longer names, take capital letters
-        caps = "".join(c for c in name if c.isupper())
-        if len(caps) >= 3:
-            return caps[:10]
-        return "".join(w[0].upper() for w in words if w and w[0].isalpha())[:10]
-
-    used_codes = set()
-    for school_name, campus_list in schools_data:
-        code = make_code(school_name)
-        # Ensure unique
-        orig_code = code
-        counter = 1
-        while code in used_codes:
-            code = f"{orig_code}{counter}"
-            counter += 1
-        used_codes.add(code)
-
-        cur.execute(
-            """INSERT INTO schools (code, full_name) VALUES (%s, %s)
-               ON CONFLICT (code) DO UPDATE SET full_name = EXCLUDED.full_name RETURNING id""",
-            (code, school_name),
-        )
-        row = cur.fetchone()
-        school_id = row["id"]
-        school_id_map[school_name] = school_id
-
-        # Link school to campuses
-        for campus_name in campus_list:
-            if campus_name in campus_id_map:
-                cur.execute(
-                    """INSERT INTO school_campuses (school_id, campus_id) VALUES (%s, %s)
-                       ON CONFLICT (school_id, campus_id) DO NOTHING""",
-                    (school_id, campus_id_map[campus_name]),
-                )
-
-    print(f"Inserted/updated {len(school_id_map)} schools")
-
-    # ========================================
-    # 4. Parse and insert programmes from "All Schools and Courses" sheet
-    # ========================================
-    courses_sheet = wb["All Schools and Courses"]
-    programmes_inserted = 0
-
-    # Also parse from individual school sheets
-    all_courses = []
-
-    # From "All Schools and Courses" sheet
-    for row in courses_sheet.iter_rows(min_row=2, values_only=True):
-        course_name = str(row[1] if len(row) > 1 and row[1] else row[0] or "").strip()
-        if not course_name or course_name == "---Select---":
+    # ────────────────────────────────────────────────────────────────────────
+    # 2a. Merge legacy/duplicate schools into their canonical counterparts.
+    #     Earlier seeds created codes like NGA-SCE, COE, SLA which map to
+    #     the same school as our canonical CDOE / JDSLA. Re-point any
+    #     references and drop the duplicates.
+    # ────────────────────────────────────────────────────────────────────────
+    LEGACY_MERGES = {
+        "NGA-SCE": "CDOE",
+        "COE": "CDOE",
+        "SLA": "JDSLA",
+        "SAST": "SOA",
+    }
+    for legacy_code, canonical_code in LEGACY_MERGES.items():
+        cur.execute("SELECT id FROM schools WHERE code = %s", (legacy_code,))
+        legacy = cur.fetchone()
+        if not legacy:
             continue
-        all_courses.append(course_name)
+        cur.execute("SELECT id FROM schools WHERE code = %s", (canonical_code,))
+        canon = cur.fetchone()
+        if not canon:
+            # Canonical not yet inserted — skip; the canonical insert below
+            # will create it, and re-running the seed will then merge.
+            continue
+        legacy_id = legacy["id"]
+        canon_id = canon["id"]
+        if legacy_id == canon_id:
+            continue
+        cur.execute("UPDATE programmes SET school_id = %s WHERE school_id = %s", (canon_id, legacy_id))
+        cur.execute("UPDATE verification_requests SET school_id = %s WHERE school_id = %s", (canon_id, legacy_id))
+        # school_campuses will cascade on the DELETE below
+        cur.execute("DELETE FROM schools WHERE id = %s", (legacy_id,))
+        print(f"Merged legacy school {legacy_code} -> {canonical_code}")
 
-    # Also from individual school sheets
-    skip_sheets = {"All School List", "All Schools and Courses"}
+    # ────────────────────────────────────────────────────────────────────────
+    # 2b. Upsert schools (by code) and re-link school_campuses
+    # ────────────────────────────────────────────────────────────────────────
+    school_id_map = {}     # code → id
+    school_campuses = {}   # code → set(campus_id)
+    for code, full_name, campuses in SCHOOLS:
+        cur.execute(
+            "INSERT INTO schools (code, full_name) VALUES (%s, %s) "
+            "ON CONFLICT (code) DO UPDATE SET full_name = EXCLUDED.full_name RETURNING id",
+            (code, full_name),
+        )
+        sid = cur.fetchone()["id"]
+        school_id_map[code] = sid
+        school_campuses[code] = set()
+        for cn in campuses:
+            cid = campus_id_map[cn]
+            cur.execute(
+                "INSERT INTO school_campuses (school_id, campus_id) VALUES (%s, %s) "
+                "ON CONFLICT (school_id, campus_id) DO NOTHING",
+                (sid, cid),
+            )
+            school_campuses[code].add(cid)
+    print(f"Upserted {len(school_id_map)} schools and their campus links")
+
+    # ────────────────────────────────────────────────────────────────────────
+    # 3. Collect courses from every relevant sheet (with sheet provenance)
+    # ────────────────────────────────────────────────────────────────────────
+    course_sources = {}  # course string → sheet name (best-effort)
+    skip_sheets = {"All School List"}
     for sheet_name in wb.sheetnames:
         if sheet_name in skip_sheets:
             continue
         ws = wb[sheet_name]
-        for row in ws.iter_rows(min_row=2, values_only=True):
-            val = str(row[0] or "").strip()
-            if val and val != "Course Name":
-                all_courses.append(val)
+        for row in ws.iter_rows(values_only=True):
+            for cell in row:
+                if not cell:
+                    continue
+                val = str(cell).strip()
+                if not val or val in {"---Select---", "Course Name", "Name of School"}:
+                    continue
+                if len(val) < 3:
+                    continue
+                # Prefer per-school sheets over the global "All Schools and Courses"
+                if val not in course_sources or sheet_name != "All Schools and Courses":
+                    course_sources[val] = sheet_name
+    print(f"Collected {len(course_sources)} unique course strings from Excel")
 
-    # Deduplicate
-    all_courses = list(set(all_courses))
-    print(f"Found {len(all_courses)} unique courses/programmes")
+    # ────────────────────────────────────────────────────────────────────────
+    # 4. Resolve each course → (school_id, campus_id)
+    # ────────────────────────────────────────────────────────────────────────
+    def resolve(course: str, sheet_name: str = ""):
+        clean, abbrev, campus = parse_course_suffix(course)
+        # Map abbreviation to code
+        primary_code = ABBREV_TO_CODE.get(abbrev)
+        if not primary_code:
+            # Fall back to the sheet name (e.g. SODesign, Jyoti Dalal SLA)
+            primary_code = SHEET_TO_CODE.get(sheet_name)
+            if not primary_code:
+                return None
+            # Treat the whole original string (sans trailing parens that
+            # weren't an abbrev) as the clean course name.
+            if not clean:
+                clean = course.strip()
+        # Determine campus
+        if campus:
+            campus = normalise_campus(campus)
+            cid = campus_id_map.get(campus)
+        else:
+            # No campus in suffix → default to primary school's first campus
+            primary_id = school_id_map[primary_code]
+            primary_campuses = school_campuses[primary_code]
+            cid = next(iter(primary_campuses)) if primary_campuses else None
+        if not cid:
+            return None
 
-    # Map school codes from course names to school IDs
-    # Build a lookup: school abbreviation -> school_id
-    school_abbrev_map = {}
-    for school_name, school_id in school_id_map.items():
-        code = make_code(school_name)
-        school_abbrev_map[code] = school_id
+        # Walk the family until we find a school that has this campus
+        family = FAMILIES.get(primary_code, [primary_code])
+        for code in family:
+            sid = school_id_map.get(code)
+            if sid and cid in school_campuses[code]:
+                return clean, sid, cid
 
-    # Also build specific known mappings
-    known_mappings = {
-        "SBM": "School of Business Management",
-        "MPSTME": "Mukesh Patel School of Technology Management & Engineering",
-        "STME": "School of Technology Management & Engineering",
-        "SPPSPTM": "Shobhaben Pratapbhai Patel School of Pharmacy & Technology Management",
-        "SPTM": "School of Pharmacy & Technology Management",
-        "SDSOS": "Sunandan Divatia School of Science",
-        "SOS": "School of Science",
-        "SAMSOE": "Sarla Anil Modi School of Economics",
-        "SOE": "School of Economics",
-        "SOL": "School of Law",
-        "ASMSOC": "Anil Surendra Modi School of Commerce",
-        "SOC": "School of Commerce",
-        "PDSE": "Pravin Dalal School of Entrepreneurship & Family Business Management",
-        "BSSA": "Balwant Sheth School of Architecture",
-        "SODesign": "School of Design",
-        "NGA-SCE": "Centre of Distance and Online Education",
-        "SOPA": "School of Performing Arts",
-        "SOHM": "School of Hospitality Management",
-        "SOBA": "School of Branding and Advertising",
-        "SOMS": "School of Mathematics, Applied Statistics & Analytics",
-        "COE": "Centre of Distance and Online Education",
-        "CIED": "School of Design",
-        "SAST": "School of Design",  # Agriculture school
-    }
+        # Last resort: stick with the primary school even if it lacks the
+        # campus link — add the link dynamically (data correction).
+        sid = school_id_map[primary_code]
+        cur.execute(
+            "INSERT INTO school_campuses (school_id, campus_id) VALUES (%s, %s) "
+            "ON CONFLICT (school_id, campus_id) DO NOTHING",
+            (sid, cid),
+        )
+        school_campuses[primary_code].add(cid)
+        return clean, sid, cid
 
-    for abbrev, full_name in known_mappings.items():
-        if full_name in school_id_map:
-            school_abbrev_map[abbrev] = school_id_map[full_name]
+    resolved = []     # list of (name, school_id, campus_id)
+    skipped = []
+    for c, sheet_name in course_sources.items():
+        r = resolve(c, sheet_name)
+        if r:
+            resolved.append(r)
+        else:
+            skipped.append(c)
+    print(f"Resolved {len(resolved)} programmes; skipped {len(skipped)}")
+    if skipped:
+        print("  Sample skipped:")
+        for s in skipped[:5]:
+            print("   ", s)
 
-    # Default school for unmatched
-    default_school_id = list(school_id_map.values())[0] if school_id_map else None
+    # ────────────────────────────────────────────────────────────────────────
+    # 5. Refresh programmes
+    #    Delete only programmes NOT referenced by verification_requests, so we
+    #    can clean stale data without breaking historical FKs.
+    # ────────────────────────────────────────────────────────────────────────
+    cur.execute(
+        "DELETE FROM programmes WHERE id NOT IN ("
+        "  SELECT DISTINCT programme_id FROM verification_requests "
+        "  WHERE programme_id IS NOT NULL"
+        ")"
+    )
+    deleted = cur.rowcount
+    print(f"Deleted {deleted} stale (unreferenced) programmes")
 
-    # Default campus
-    mumbai_campus_id = campus_id_map.get("Mumbai")
-
-    for course in all_courses:
-        # Parse school and campus from course name
-        _, campus_hint = parse_course_campus(course)
-
-        # Try to find school from the course name
-        school_id = default_school_id
-        for abbrev, sid in school_abbrev_map.items():
-            if f"({abbrev}-" in course or f"({abbrev})" in course:
-                school_id = sid
-                break
-
-        # Find campus
-        campus_id = mumbai_campus_id  # default
-        if campus_hint:
-            campus_hint_normalized = campus_hint.replace("Bengalaru", "Bangalore").replace("Bengaluru", "Bangalore")
-            if campus_hint_normalized in campus_id_map:
-                campus_id = campus_id_map[campus_hint_normalized]
-
-        if school_id and campus_id:
-            cur.execute(
-                """INSERT INTO programmes (name, school_id, campus_id)
-                   SELECT %s, %s, %s
-                   WHERE NOT EXISTS (
-                       SELECT 1 FROM programmes WHERE name = %s AND school_id = %s AND campus_id = %s
-                   )""",
-                (course, school_id, campus_id, course, school_id, campus_id),
-            )
-            if cur.rowcount > 0:
-                programmes_inserted += 1
+    # Insert resolved programmes (skip exact duplicates)
+    inserted = 0
+    for name, sid, cid in resolved:
+        cur.execute(
+            "INSERT INTO programmes (name, school_id, campus_id) "
+            "SELECT %s, %s, %s WHERE NOT EXISTS ("
+            "  SELECT 1 FROM programmes WHERE name = %s AND school_id = %s AND campus_id = %s"
+            ")",
+            (name, sid, cid, name, sid, cid),
+        )
+        if cur.rowcount > 0:
+            inserted += 1
+    print(f"Inserted {inserted} programmes")
 
     conn.commit()
-    print(f"Inserted {programmes_inserted} new programmes")
-    print("Seed complete!")
-
     cur.close()
     conn.close()
+    print("Seed complete!")
+
 
 if __name__ == "__main__":
     main()

@@ -20,6 +20,7 @@ const ThirdPartyApplyPage = () => {
   const [submitting, setSubmitting] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [createdRequestId, setCreatedRequestId] = useState<string | null>(null);
+  const [draftRestored, setDraftRestored] = useState(false);
 
   // Master data
   const [schools, setSchools] = useState<School[]>([]);
@@ -242,13 +243,7 @@ const ThirdPartyApplyPage = () => {
     toast({ title: "Draft Saved", description: "Your information has been saved. You can continue later." });
   };
 
-  // Auto-save to localStorage on form changes (protects against network issues / window close)
-  useEffect(() => {
-    const draft = { formData, recordType, feeType };
-    localStorage.setItem("thirdPartyDraft", JSON.stringify(draft));
-  }, [formData, recordType, feeType]);
-
-  // Restore draft on mount
+  // Restore draft on mount FIRST (must complete before auto-save kicks in)
   useEffect(() => {
     const saved = localStorage.getItem("thirdPartyDraft");
     if (saved) {
@@ -259,7 +254,16 @@ const ThirdPartyApplyPage = () => {
         if (draft.feeType) setFeeType(draft.feeType);
       } catch { /* ignore parse errors */ }
     }
+    setDraftRestored(true);
   }, []);
+
+  // Auto-save to localStorage on form changes — only AFTER restore has completed,
+  // otherwise we'd overwrite the saved draft with the empty initial state.
+  useEffect(() => {
+    if (!draftRestored) return;
+    const draft = { formData, recordType, feeType };
+    localStorage.setItem("thirdPartyDraft", JSON.stringify(draft));
+  }, [draftRestored, formData, recordType, feeType]);
 
   const handleLogout = () => {
     logout();
