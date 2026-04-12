@@ -18,7 +18,20 @@ export const verificationApi = {
 
   getAttachmentUrl: (requestId: string, attachmentId: string): string => {
     const base = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
-    return `${base}/verification-requests/${requestId}/attachments/${attachmentId}`;
+    const token = localStorage.getItem("authToken");
+    return `${base}/verification-requests/${requestId}/attachments/${attachmentId}${token ? `?token=${token}` : ""}`;
+  },
+
+  /** Build an attachment URL for the public tracking flow (no JWT). */
+  getAttachmentUrlForTracking: (
+    requestId: string,
+    attachmentId: string,
+    trackingNumber: string,
+    email: string,
+  ): string => {
+    const base = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
+    const qs = `tracking_number=${encodeURIComponent(trackingNumber)}&email=${encodeURIComponent(email)}`;
+    return `${base}/verification-requests/${requestId}/attachments/${attachmentId}?${qs}`;
   },
 
   /** Get invoice URL for a verification request (opens in new tab). */

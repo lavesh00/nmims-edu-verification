@@ -28,8 +28,9 @@ class _BcryptHelper:
 
 bcrypt = _BcryptHelper()
 
+from fastapi.security import HTTPAuthorizationCredentials
 from app.database import get_db, execute_query
-from app.auth import get_current_admin
+from app.auth import get_current_admin, decode_token, security
 from app.models.schemas import RejectRequest, ForwardRequest, AgencyReject, AdminCreate
 from app.services.email_service import (
     send_rejection_email, send_approval_email, send_forward_email
@@ -1147,8 +1148,33 @@ def get_agency_detail(agency_id: str, admin=Depends(get_current_admin), conn=Dep
 
 
 @router.get("/agencies/{agency_id}/id-proof/{attachment_id}")
-def get_agency_id_proof(agency_id: str, attachment_id: str, conn=Depends(get_db)):
-    """Serve an agency's ID proof attachment file."""
+def get_agency_id_proof(
+    agency_id: str,
+    attachment_id: str,
+    token: Optional[str] = Query(default=None),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    conn=Depends(get_db),
+):
+    """Serve an agency's ID proof attachment file. Admin-only.
+
+    Accepts the JWT in either the Authorization header (preferred) or a
+    `?token=` query parameter so that plain `<a href>` browser links work.
+    """
+    bearer = credentials.credentials if credentials else token
+    if not bearer:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    payload = decode_token(bearer)
+    if payload.get("type") != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    admin_row = execute_query(
+        conn,
+        "SELECT id FROM admin_users WHERE id = %s AND is_active = TRUE",
+        (payload.get("sub"),),
+        fetch_one=True,
+    )
+    if not admin_row:
+        raise HTTPException(status_code=401, detail="Admin not found")
+
     attachment = execute_query(
         conn,
         "SELECT * FROM attachments WHERE id = %s AND agency_id = %s AND file_category = 'id_proof'",

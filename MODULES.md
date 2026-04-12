@@ -71,21 +71,38 @@
 
 ---
 
-## 4. Payment Module
+## 4. Payment Module (GrayQuest Integration)
 
 ### Payment Flow
 1. User submits verification form
 2. System calculates fee from fee_rules table
-3. Payment modal appears (Razorpay simulation)
-4. User clicks "Pay" -> payment initiated
-5. Simulated callback marks payment as completed
-6. Verification request status updates to "Payment Received"
-7. Entry appears on admin dashboard for review
+3. Backend creates GrayQuest payment order via API
+4. User is redirected to GrayQuest hosted payment page
+5. After payment, GrayQuest redirects user back to success/failure page
+6. GrayQuest sends webhook (server-to-server) for authoritative status update
+7. Backend polls GrayQuest Status API as fallback if webhook is missed
+8. On success: status -> "Payment Approved", tracking email with invoice sent
+
+### Payment Endpoints
+- `POST /initiate-public`: Anonymous student payment initiation
+- `POST /initiate`: Authenticated agency payment initiation
+- `GET /verify-status`: Frontend status check after redirect (by reference ID + verification ID)
+- `GET /resolve-gq`: Resolve payment by GrayQuest application code
+- `GET /check-status/{id}`: Fallback GQ sync (authenticated)
+- `GET /history/{id}`: Payment attempt history (authenticated)
+- `POST /webhook`: GrayQuest webhook receiver (IP-whitelisted)
 
 ### Payment Data
-- Amount, payment method, transaction ID, bank details
+- Amount, GQ reference ID, application code, order code, payment method
+- Bank reference ID, transaction ID
+- Invoice number (auto-generated: NMIMS-INV-YYYYMM-NNNN)
 - Payment status: pending, completed, failed
 - Linked to verification request
+
+### Security
+- `check-status` and `history` endpoints require JWT authentication
+- Webhook endpoint secured via IP whitelist
+- No enumeration of all pending payments (scoped queries only)
 
 ---
 
@@ -106,9 +123,20 @@
 - Upload additional verified documents
 
 ### Agency Management (`/admin/dashboard`)
-- List all registered agencies with status
+- List all registered agencies with status and verification request stats
 - Approve: Activates agency account, agency can now login
 - Reject: Requires remarks, agency remains inactive
+- Delete (Super Admin only): Permanently removes agency and all their requests, with confirmation dialog
+
+### Admin User Management (`/admin/dashboard`)
+- Create new admin accounts (Super Admin only)
+- Delete admin accounts (Super Admin only, cannot delete self or last super admin), with confirmation dialog
+- Role assignment: admin or super_admin
+
+### Analytics Dashboard (`/admin/dashboard`)
+- KPI cards: total requests, pending, completed, revenue
+- Charts with date range filters
+- Verification request statistics per agency
 
 ### Reports (`/admin/reports`)
 - View all verification requests with filters (status, date range, school)
@@ -132,9 +160,10 @@
 - Saved as attachment
 
 ### Invoice
-- Generated client-side (HTML/print)
-- Contains: Application details, fee breakdown, payment info
-- Printable from user dashboard
+- Generated server-side with sequential numbering (NMIMS-INV-YYYYMM-NNNN)
+- PDF generated via ReportLab with NMIMS branding
+- Contains: Application details, fee breakdown, payment info, GST
+- Downloadable from user dashboard and via tracking page
 
 ---
 
@@ -144,12 +173,15 @@
 - **Approval Email**: Sent to applicant when verification is approved
 - **Rejection Email**: Sent with reason and link to re-upload documents
 - **Forward Email**: Sent to reviewers when admin forwards for review
+- **Tracking Email**: Sent after successful payment with tracking number and invoice link
+- **Password Reset Email**: Sent with secure reset link (token-based)
 - **Registration Email**: Confirmation on signup/agency registration
 
 ### Implementation
-- Currently: Console mock (logs email content)
-- Production-ready: Nodemailer/SMTP integration via environment variables
-- Email templates include applicant name, request details, action links
+- SMTP integration via environment variables (Gmail App Passwords supported)
+- When `SMTP_ENABLED=false`, emails are printed to server console for development
+- When `SMTP_ENABLED=true`, real emails sent via configured SMTP server
+- Email templates include applicant name, request details, action links, tracking info
 
 ---
 
@@ -167,4 +199,4 @@
 - UUID-based filenames to prevent collisions
 - Original filename preserved in database
 - MIME type and file size recorded
-- Served via authenticated download endpoint
+- Served via authenticated download endpoint (JWT via header or `?token=` query param, or tracking credentials for public tracking flow)

@@ -9,14 +9,21 @@ logger = logging.getLogger(__name__)
 
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/nmims")
 
-# JWT — warn if using default secret (production must set JWT_SECRET in .env)
+# JWT — refuse to start with a weak or missing secret in production
 _jwt_secret_env = os.getenv("JWT_SECRET", "")
-if not _jwt_secret_env:
-    _jwt_secret_env = "nmims-veriedu-secret-key-2024"
-    logger.warning(
-        "JWT_SECRET not set in environment — using weak default. "
-        "Set a strong JWT_SECRET in .env for production!"
-    )
+_is_dev = os.getenv("ENVIRONMENT", "development").lower() in ("development", "dev", "local")
+if not _jwt_secret_env or len(_jwt_secret_env) < 32:
+    if _is_dev:
+        _jwt_secret_env = _jwt_secret_env or "dev-only-insecure-key-min-32-chars!!"
+        logger.warning(
+            "JWT_SECRET is missing or weak — using dev fallback. "
+            "Set a strong (>=32 char) JWT_SECRET in .env for production!"
+        )
+    else:
+        raise RuntimeError(
+            "JWT_SECRET must be set to a strong value (>=32 characters) in production. "
+            "Set JWT_SECRET in your environment or .env file."
+        )
 JWT_SECRET = _jwt_secret_env
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 JWT_EXPIRATION_HOURS = int(os.getenv("JWT_EXPIRATION_HOURS", "24"))

@@ -168,7 +168,12 @@ const TrackStatusPage = () => {
               {request.attachments.map((att: any) => (
                 <a
                   key={att.id}
-                  href={verificationApi.getAttachmentUrl(request.id, att.id)}
+                  href={verificationApi.getAttachmentUrlForTracking(
+                    request.id,
+                    att.id,
+                    request.trackingNumber,
+                    request.receiverEmail,
+                  )}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn-secondary btn-sm"

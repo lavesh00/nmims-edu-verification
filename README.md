@@ -10,7 +10,8 @@ A full-stack web application for SVKM's NMIMS University to manage education ver
 | Backend | Python 3.11+, FastAPI, Uvicorn |
 | Database | PostgreSQL 14+ |
 | Auth | JWT (python-jose), bcrypt |
-| File Storage | Local filesystem (server/uploads/) |
+| Payments | GrayQuest Payment Gateway |
+| File Storage | Local filesystem (backend/uploads/) |
 
 ## Project Structure
 
@@ -93,8 +94,11 @@ Students and agencies can register via the UI.
 - **Student Verification Flow**: Apply for document verification, upload marksheets and degree certificates, pay fees, track status
 - **Third-Party Agency Flow**: Register with full business details, admin approval required, submit verification requests on behalf of students
 - **Admin Dashboard**: Review and approve/reject payment and verification requests, generate verification documents, manage agency registrations, download reports
+- **GrayQuest Payment Integration**: Real payment gateway with webhook support, status polling, and invoice generation
 - **Fee Calculation**: Dynamic fee based on passing year and request type (Regular/Urgent), 18% GST included
-- **Master Data**: 24+ NMIMS schools, 8 campuses, 400+ programmes seeded from official course list
+- **Master Data**: 24+ NMIMS schools, 8 campuses, 370+ programmes seeded from official course list
+- **Analytics Dashboard**: KPI cards, charts, and date filters for verification statistics
+- **Super Admin Controls**: Admin and agency management with delete capability and confirmation dialogs
 
 ## Environment Variables
 
@@ -107,9 +111,10 @@ Copy `backend/.env.example` to `backend/.env` and update the values:
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/nmims
 
 # ── JWT Authentication ──
-JWT_SECRET=nmims-veriedu-secret-key-2024
+JWT_SECRET=<strong-random-secret-min-32-chars>   # REQUIRED: >=32 chars, app refuses to start without it in production
 JWT_ALGORITHM=HS256
 JWT_EXPIRATION_HOURS=24
+ENVIRONMENT=development           # Set to "production" to enforce strict JWT_SECRET validation
 
 # ── File Uploads ──
 UPLOAD_DIR=./uploads
@@ -126,17 +131,28 @@ SMTP_USER=your-email@gmail.com
 SMTP_PASSWORD=your-app-password # For Gmail, use an App Password (not your regular password)
 SMTP_FROM_NAME=NMIMS Verification Portal
 SMTP_FROM_EMAIL=your-email@gmail.com
+
+# ── GrayQuest Payment Gateway ──
+GQ_BASE_URL=https://erp-api-stage.graydev.tech
+GQ_API_KEY=<your-gq-api-key>
+GQ_AUTH_HEADER=Basic <base64-encoded-credentials>
+GQ_SLUG=svkm-nmims-all-vile-parle
+GQ_WEBHOOK_URL=<your-webhook-url>   # ngrok URL for local dev, production URL for prod
+GQ_WEBHOOK_ALLOWED_IPS=<comma-separated-ips>
+
+# ── Frontend URL (for email links) ──
+FRONTEND_URL=http://localhost:8080
 ```
 
 > **Email notes:**
 > - When `SMTP_ENABLED=false` (default), all emails are printed to the server console instead of being sent. This is useful during development.
 > - To send real emails, set `SMTP_ENABLED=true` and provide valid SMTP credentials.
 > - **For Gmail:** Go to [Google Account > Security > App Passwords](https://myaccount.google.com/apppasswords) to generate an App Password. You must have 2-Step Verification enabled. Use the generated 16-character password as `SMTP_PASSWORD`.
-> - The portal sends emails for: approval notifications, rejection notifications, email verification, forwarding requests to reviewers, and payment reminders.
+> - The portal sends emails for: approval notifications, rejection notifications, tracking info with invoice link, forwarding requests to reviewers, and password reset links.
 
 ### Frontend (`frontend/.env`)
 ```env
-VITE_API_URL=/api
+VITE_API_URL=http://localhost:8000/api
 ```
 
 ## API Documentation

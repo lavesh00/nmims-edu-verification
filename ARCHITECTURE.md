@@ -11,8 +11,10 @@
                         HTTP / REST
                              |
                     +--------+---------+
-                    |   Vite Dev Proxy |  (port 8080, proxies /api -> 8000)
+                    |   Vite Dev Server|  (port 8080)
                     +--------+---------+
+                             |
+                        HTTP / REST
                              |
                     +--------+---------+
                     |   FastAPI Server |  (port 8000)
@@ -21,10 +23,10 @@
                              |
               +--------------+--------------+
               |                             |
-    +---------+---------+        +----------+---------+
-    |   PostgreSQL DB   |        |   Local Filesystem |
-    |   (nmims)         |        |   (uploads/)       |
-    +-------------------+        +--------------------+
+    +---------+---------+        +----------+---------+        +-------------------+
+    |   PostgreSQL DB   |        |   Local Filesystem |        |  GrayQuest API    |
+    |   (nmims)         |        |   (uploads/)       |        |  (Payment GW)     |
+    +-------------------+        +--------------------+        +-------------------+
 ```
 
 ## Frontend Architecture
@@ -44,7 +46,7 @@ frontend/src/
     ui/                 # Shadcn UI component library
     PortalHeader.tsx    # NMIMS branded header
     PortalFooter.tsx    # Footer with disclaimer
-    RazorpayModal.tsx   # Payment simulation modal
+    RazorpayModal.tsx   # Payment redirect handler
   pages/                # Route-based page components
   hooks/                # Custom React hooks
   lib/                  # Utilities (cn, fee calculator)
@@ -53,7 +55,7 @@ frontend/src/
 ### Data Flow
 1. Pages call API functions from `src/api/`
 2. API client adds JWT token from localStorage
-3. Requests go through Vite proxy to FastAPI
+3. Requests go directly to FastAPI backend (CORS-enabled)
 4. Responses update React state / re-render UI
 
 ### Authentication
@@ -80,7 +82,8 @@ backend/app/
     admin_routes.py    # /api/admin/* (manage requests, agencies, reports)
   services/
     fee_service.py     # Fee calculation from database rules
-    email_service.py   # Email notifications (console mock)
+    email_service.py   # Email notifications (SMTP with console fallback)
+    grayquest_service.py  # GrayQuest payment gateway integration
   db/
     schema.sql         # PostgreSQL DDL
     seed.py            # Migration + seed data script
@@ -136,8 +139,14 @@ fee_rules (configuration table for fee calculation)
 ## Security
 
 - Passwords hashed with bcrypt (passlib)
-- JWT tokens with configurable expiry
+- JWT tokens with configurable expiry (HS256)
+- JWT_SECRET enforced: must be >= 32 chars in production; app refuses to start otherwise
 - Role-based access: student, agency, admin endpoints separated
 - Agency accounts require admin approval before activation
+- File downloads require authentication (JWT via header or `?token=` query param) or tracking credentials
+- Payment status and history endpoints require authenticated user
+- Dangerous payment enumeration loops removed (resolve-gq scoped by application_code only)
 - File uploads validated for type and size
 - CORS restricted to configured origins
+- GrayQuest webhook secured via IP whitelist
+- Super admin delete operations require confirmation dialog

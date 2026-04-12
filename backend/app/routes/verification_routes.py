@@ -15,7 +15,8 @@ from reportlab.lib.colors import HexColor, black, white
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, Image
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from app.database import get_db, execute_query
-from app.auth import get_current_user_or_agency
+from fastapi.security import HTTPAuthorizationCredentials
+from app.auth import get_current_user_or_agency, get_current_principal, decode_token, security
 from app.services.fee_service import calculate_fee
 from app.config import UPLOAD_DIR
 
@@ -392,9 +393,76 @@ def get_request(request_id: str, current_user=Depends(get_current_user_or_agency
     return _build_request_out(conn, req)
 
 
+def _authorize_request_access(
+    conn,
+    request_id: str,
+    *,
+    token: Optional[str],
+    tracking_number: Optional[str],
+    email: Optional[str],
+):
+    """Authorize access to a verification request. Allowed if any of:
+      - Token belongs to an admin.
+      - Token belongs to the owning student or agency.
+      - tracking_number + email match the request (the public tracking flow).
+    Raises HTTPException 401/403/404 on failure. Returns the request row.
+    """
+    req = execute_query(
+        conn,
+        "SELECT * FROM verification_requests WHERE id = %s",
+        (request_id,),
+        fetch_one=True,
+    )
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found")
+
+    # Path 1: bearer token auth (header preferred, ?token= query as fallback for download links)
+    if token:
+        try:
+            payload = decode_token(token)
+        except HTTPException:
+            payload = None
+        if payload:
+            user_type = payload.get("type")
+            uid = payload.get("sub")
+            if user_type == "admin":
+                admin = execute_query(
+                    conn,
+                    "SELECT id FROM admin_users WHERE id = %s AND is_active = TRUE",
+                    (uid,),
+                    fetch_one=True,
+                )
+                if admin:
+                    return req
+            elif user_type == "student" and str(req.get("user_id") or "") == str(uid):
+                return req
+            elif user_type == "agency" and str(req.get("agency_id") or "") == str(uid):
+                return req
+
+    # Path 2: tracking_number + email (matches the existing public /track endpoint)
+    if tracking_number and email:
+        if (
+            req.get("tracking_number")
+            and req["tracking_number"] == tracking_number
+            and (req.get("receiver_email") or "").lower() == email.strip().lower()
+        ):
+            return req
+
+    raise HTTPException(status_code=401, detail="Not authorized to access this request")
+
+
 @router.get("/{request_id}/attachments/{attachment_id}")
-def download_attachment(request_id: str, attachment_id: str, conn=Depends(get_db)):
-    """Download an attachment file."""
+def download_attachment(
+    request_id: str,
+    attachment_id: str,
+    token: Optional[str] = Query(default=None),
+    tracking_number: Optional[str] = Query(default=None),
+    email: Optional[str] = Query(default=None),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    conn=Depends(get_db),
+):
+    """Download an attachment. Authorized via JWT (header or ?token=) or tracking creds."""
+    # Strict binding — no fallback that drops verification_id.
     att = execute_query(
         conn,
         "SELECT * FROM attachments WHERE id = %s AND verification_id = %s",
@@ -402,10 +470,16 @@ def download_attachment(request_id: str, attachment_id: str, conn=Depends(get_db
         fetch_one=True,
     )
     if not att:
-        # Also check agency attachments
-        att = execute_query(conn, "SELECT * FROM attachments WHERE id = %s", (attachment_id,), fetch_one=True)
-    if not att:
         raise HTTPException(status_code=404, detail="Attachment not found")
+
+    bearer_token = credentials.credentials if credentials else token
+    _authorize_request_access(
+        conn,
+        request_id,
+        token=bearer_token,
+        tracking_number=tracking_number,
+        email=email,
+    )
 
     file_path = os.path.join(UPLOAD_DIR, att["file_path"])
     if not os.path.exists(file_path):

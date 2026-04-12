@@ -541,7 +541,25 @@ const AdminDashboardPage = () => {
                                 </AlertDialog>
                               </>
                             )}
-                            <button className="btn-secondary btn-sm opacity-50 cursor-not-allowed" disabled title="Delete is disabled">Delete</button>
+                            {isSuperAdmin && (
+                              <AlertDialog>
+                                <AlertDialogTrigger asChild>
+                                  <button className="btn-secondary btn-sm text-red-600 hover:bg-red-50">Delete</button>
+                                </AlertDialogTrigger>
+                                <AlertDialogContent>
+                                  <AlertDialogHeader>
+                                    <AlertDialogTitle>Delete Agency?</AlertDialogTitle>
+                                    <AlertDialogDescription>
+                                      This will permanently delete the agency <strong>{a.organizationName || a.organization_name}</strong> and all their verification requests. This action cannot be undone.
+                                    </AlertDialogDescription>
+                                  </AlertDialogHeader>
+                                  <div className="flex gap-3">
+                                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                    <AlertDialogAction onClick={() => handleDeleteAgency(a.id)} className="btn-destructive">Delete</AlertDialogAction>
+                                  </div>
+                                </AlertDialogContent>
+                              </AlertDialog>
+                            )}
                           </td>
                         </tr>
                       );
@@ -708,7 +726,7 @@ const AdminDashboardPage = () => {
                                 <div className="flex items-center gap-3 mt-2">
                                   <span className="text-sm text-muted-foreground">{selectedAgency.idProof.originalName} ({(selectedAgency.idProof.fileSize / 1024).toFixed(1)} KB)</span>
                                   <a
-                                    href={`${import.meta.env.VITE_API_URL || "http://localhost:8000/api"}/admin/agencies/${selectedAgency.id}/id-proof/${selectedAgency.idProof.id}`}
+                                    href={`${import.meta.env.VITE_API_URL || "http://localhost:8000/api"}/admin/agencies/${selectedAgency.id}/id-proof/${selectedAgency.idProof.id}?token=${localStorage.getItem("authToken") || ""}`}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="btn-primary btn-sm"
@@ -846,7 +864,23 @@ const AdminDashboardPage = () => {
                         {isSuperAdmin && (
                           <td>
                             {a.id !== user?.id && (
-                              <button className="btn-secondary btn-sm opacity-50 cursor-not-allowed" disabled title="Delete is disabled">Delete</button>
+                              <AlertDialog>
+                                <AlertDialogTrigger asChild>
+                                  <button className="btn-secondary btn-sm text-red-600 hover:bg-red-50">Delete</button>
+                                </AlertDialogTrigger>
+                                <AlertDialogContent>
+                                  <AlertDialogHeader>
+                                    <AlertDialogTitle>Delete Admin?</AlertDialogTitle>
+                                    <AlertDialogDescription>
+                                      This will permanently delete the admin <strong>{a.fullName || a.full_name}</strong>. This action cannot be undone.
+                                    </AlertDialogDescription>
+                                  </AlertDialogHeader>
+                                  <div className="flex gap-3">
+                                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                    <AlertDialogAction onClick={() => handleDeleteAdmin(a.id)} className="btn-destructive">Delete</AlertDialogAction>
+                                  </div>
+                                </AlertDialogContent>
+                              </AlertDialog>
                             )}
                           </td>
                         )}

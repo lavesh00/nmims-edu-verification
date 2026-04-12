@@ -342,89 +342,11 @@ def resolve_gq_payment(
         fetch_one=True,
     )
 
-    # If not found locally, search recent pending payments via GQ Status API
+    # If not found locally by application_code, look up by storing app code on
+    # pending payments.  We do NOT enumerate all pending payments (security risk).
+    # The caller must also provide vid so we can scope the lookup.
     if not payment:
-        pending = execute_query(
-            conn,
-            """SELECT DISTINCT ON (vr.student_number)
-                      p.*, vr.tracking_number, vr.first_name, vr.last_name,
-                      vr.receiver_email, vr.student_number, vr.status AS vr_status
-               FROM payments p
-               JOIN verification_requests vr ON vr.id = p.verification_id
-               WHERE p.payment_status = 'pending'
-               ORDER BY vr.student_number, p.created_at DESC""",
-            fetch_all=True,
-        )
-        if not pending:
-            pending = []
-
-        for pay in pending:
-            try:
-                gq_data = fetch_payment_status(
-                    student_id=pay["student_number"],
-                    reference_id=pay["gq_reference_id"],
-                )
-                raw_data = gq_data.get("data")
-                entries = [raw_data] if isinstance(raw_data, dict) else (raw_data if isinstance(raw_data, list) else [])
-                match = next((e for e in entries if e.get("application_code") == mihpayid), None)
-                if match:
-                    payment = pay
-                    # Update payment with GQ data immediately
-                    now = datetime.now(timezone.utc)
-                    verification_id = str(payment["verification_id"])
-                    gq_status = match.get("payment_status", "")
-
-                    if gq_status == "PAID":
-                        execute_query(
-                            conn,
-                            """UPDATE payments SET
-                                payment_status = 'completed',
-                                gq_application_code = %s, gq_order_code = %s,
-                                gq_payment_method = %s, gq_payment_code = %s,
-                                gq_bank_reference_id = %s, transaction_id = %s,
-                                bank_details = %s, paid_at = %s, updated_at = %s
-                               WHERE id = %s""",
-                            (mihpayid, match.get("order_code", ""),
-                             match.get("payment_group", ""), match.get("payment_id", ""),
-                             match.get("bank_reference_id", ""),
-                             match.get("payment_id", "") or mihpayid,
-                             f"GrayQuest {match.get('payment_group', '').upper()}" if match.get("payment_group") else "GrayQuest",
-                             now, now, str(payment["id"])),
-                        )
-                        execute_query(
-                            conn,
-                            """UPDATE verification_requests SET
-                                status = 'PAYMENT_APPROVED', application_status = 'Payment Approved',
-                                updated_at = %s WHERE id = %s AND status NOT IN ('PAYMENT_APPROVED', 'COMPLETED', 'IN_PROCESS')""",
-                            (now, verification_id),
-                        )
-                        conn.commit()
-                        _generate_invoice_number(conn, str(payment["id"]))
-                        _send_tracking_email_if_success(verification_id, float(payment["amount"]), conn)
-                    elif gq_status == "FAILED":
-                        execute_query(
-                            conn,
-                            """UPDATE payments SET payment_status = 'failed',
-                                gq_application_code = %s, updated_at = %s WHERE id = %s""",
-                            (mihpayid, now, str(payment["id"])),
-                        )
-                        conn.commit()
-
-                    # Re-fetch updated payment
-                    payment = execute_query(
-                        conn,
-                        """SELECT p.*, vr.tracking_number, vr.first_name, vr.last_name,
-                                  vr.receiver_email, vr.student_number, vr.status AS vr_status
-                           FROM payments p
-                           JOIN verification_requests vr ON vr.id = p.verification_id
-                           WHERE p.id = %s""",
-                        (str(pay["id"]),),
-                        fetch_one=True,
-                    )
-                    break
-            except Exception as e:
-                logger.warning("resolve-gq: Error checking student %s: %s", pay.get("student_number"), e)
-                continue
+        logger.info("resolve-gq: application_code %s not found locally", mihpayid)
 
     if not payment:
         raise HTTPException(status_code=404, detail="Payment not found for this application code")
@@ -603,7 +525,7 @@ def _generate_invoice_number(conn, payment_id: str):
 # ── Status Check Fallback ──────────────────────────────────
 
 @router.get("/check-status/{verification_id}")
-def check_payment_status_from_gq(verification_id: str, conn=Depends(get_db)):
+def check_payment_status_from_gq(verification_id: str, current_user=Depends(get_current_user_or_agency), conn=Depends(get_db)):
     """Poll GQ Status Fetch API and sync local DB. Fallback if webhook missed."""
     payment = execute_query(
         conn,
@@ -674,7 +596,7 @@ def check_payment_status_from_gq(verification_id: str, conn=Depends(get_db)):
 # ── Payment History ─────────────────────────────────────────
 
 @router.get("/history/{verification_id}")
-def get_payment_history(verification_id: str, conn=Depends(get_db)):
+def get_payment_history(verification_id: str, current_user=Depends(get_current_user_or_agency), conn=Depends(get_db)):
     """All payment attempts for a verification request."""
     rows = execute_query(
         conn,

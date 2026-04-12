@@ -102,3 +102,35 @@ def get_current_user_or_agency(
         return {"type": "agency", "id": str(agency["id"]), "data": dict(agency)}
     else:
         raise HTTPException(status_code=401, detail="Invalid token type")
+
+
+def get_current_principal(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    conn=Depends(get_db),
+):
+    """Returns the authenticated principal (student, agency, or admin) and lets the
+    caller perform the appropriate ownership check. Use when an endpoint should be
+    callable by a request's owner OR an admin."""
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    payload = decode_token(credentials.credentials)
+    user_type = payload.get("type")
+    uid = payload.get("sub")
+
+    if user_type == "student":
+        user = execute_query(conn, "SELECT * FROM users WHERE id = %s AND is_active = TRUE", (uid,), fetch_one=True)
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        return {"type": "student", "id": str(user["id"]), "data": dict(user)}
+    elif user_type == "agency":
+        agency = execute_query(conn, "SELECT * FROM agencies WHERE id = %s AND is_active = TRUE", (uid,), fetch_one=True)
+        if not agency:
+            raise HTTPException(status_code=404, detail="Agency not found")
+        return {"type": "agency", "id": str(agency["id"]), "data": dict(agency)}
+    elif user_type == "admin":
+        admin = execute_query(conn, "SELECT * FROM admin_users WHERE id = %s AND is_active = TRUE", (uid,), fetch_one=True)
+        if not admin:
+            raise HTTPException(status_code=404, detail="Admin not found")
+        return {"type": "admin", "id": str(admin["id"]), "data": dict(admin)}
+    else:
+        raise HTTPException(status_code=401, detail="Invalid token type")
