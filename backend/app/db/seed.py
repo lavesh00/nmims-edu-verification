@@ -37,39 +37,41 @@ def run_schema(conn):
 
 
 def run_migrations(conn):
-    """No-op — all columns/tables are now defined in schema.sql.
+    """No-op -- all columns/tables are now defined in schema.sql.
     Kept for backward compatibility with the main() call sequence."""
     print("[OK] No migrations needed (schema.sql is up-to-date).")
 
 
 def seed_master_data(conn):
-    """Seed schools, campuses, school_campuses, and programmes from NMIMS XLSX data."""
+    """Seed schools, campuses, school_campuses, and programmes from NMIMS official data."""
 
+    # ── 24 Schools + additional centres ────────────────────────
     schools_data = [
         ("SBM", "School of Business Management"),
         ("MPSTME", "Mukesh Patel School of Technology Management & Engineering"),
+        ("STME", "School of Technology Management & Engineering"),
+        ("PDSE", "Pravin Dalal School of Entrepreneurship & Family Business Management"),
+        ("ASMSOC", "Anil Surendra Modi School of Commerce"),
+        ("SOC", "School of Commerce"),
+        ("SOL", "Kirit P. Mehta School of Law"),
         ("SPPSPTM", "Shobhaben Pratapbhai Patel School of Pharmacy & Technology Management"),
         ("SPTM", "School of Pharmacy & Technology Management"),
-        ("BSSA", "Balwant Sheth School of Architecture"),
         ("SDSOS", "Sunandan Divatia School of Science"),
-        ("ASMSOC", "Anil Surendra Modi School of Commerce"),
+        ("SOS", "School of Science"),
         ("SAMSOE", "Sarla Anil Modi School of Economics"),
-        ("SOL", "Kirit P. Mehta School of Law"),
+        ("SOE", "School of Economics"),
+        ("BSSA", "Balwant Sheth School of Architecture"),
         ("SODesign", "School of Design"),
         ("SLA", "Jyoti Dalal School of Liberal Arts"),
-        ("SAST", "School of Agricultural Sciences & Technology"),
-        ("NGA-SCE", "Centre of Distance & Online Education"),
-        ("SOC", "School of Commerce"),
-        ("STME", "School of Technology Management & Engineering"),
-        ("SOS", "School of Science"),
-        ("SOHM", "School of Hospitality Management"),
         ("SOPA", "School of Performing Arts"),
-        ("CIED", "Centre for Interior Environment & Design"),
-        ("SOMS", "School of Mathematical Sciences"),
+        ("SOHM", "School of Hospitality Management"),
+        ("SOMS", "School of Mathematics, Applied Statistics & Analytics"),
         ("SOBA", "School of Branding & Advertising"),
+        ("NGA-SCE", "Centre of Distance and Online Education"),
+        ("SOA", "School of Aviation"),
+        ("SAST", "School of Agricultural Sciences & Technology"),
+        ("CIED", "Centre for Interior Environment & Design"),
         ("COE", "Centre of Excellence"),
-        ("SOE", "School of Economics"),
-        ("PDSE", "Pravin Dalal School of Entrepreneurship & Family Business Management"),
     ]
 
     campuses_data = [
@@ -77,8 +79,41 @@ def seed_master_data(conn):
         "Navi Mumbai", "Indore", "Dhule", "Chandigarh",
     ]
 
-    # All courses from XLSX: (programme_name, school_code, campus_name)
+    # School-campus mappings (from official NMIMS table)
+    school_campus_map = {
+        "SBM": ["Mumbai", "Bangalore", "Hyderabad", "Navi Mumbai", "Indore"],
+        "MPSTME": ["Mumbai", "Shirpur"],
+        "STME": ["Navi Mumbai", "Indore", "Hyderabad", "Chandigarh"],
+        "PDSE": ["Mumbai"],
+        "ASMSOC": ["Mumbai"],
+        "SOC": ["Bangalore", "Navi Mumbai", "Hyderabad", "Indore", "Chandigarh", "Dhule"],
+        "SOL": ["Mumbai", "Bangalore", "Navi Mumbai", "Indore", "Hyderabad", "Chandigarh"],
+        "SPPSPTM": ["Mumbai"],
+        "SPTM": ["Shirpur", "Hyderabad", "Indore"],
+        "SDSOS": ["Mumbai", "Bangalore"],
+        "SOS": ["Hyderabad", "Navi Mumbai", "Bangalore"],
+        "SAMSOE": ["Mumbai", "Bangalore"],
+        "SOE": ["Bangalore", "Navi Mumbai"],
+        "BSSA": ["Mumbai"],
+        "SODesign": ["Mumbai"],
+        "SLA": ["Mumbai"],
+        "SOPA": ["Mumbai"],
+        "SOHM": ["Navi Mumbai"],
+        "SOMS": ["Mumbai", "Navi Mumbai", "Hyderabad"],
+        "SOBA": ["Mumbai"],
+        "NGA-SCE": ["Mumbai"],
+        "SOA": ["Mumbai", "Shirpur"],
+        "SAST": ["Shirpur"],
+        "CIED": ["Mumbai"],
+        "COE": ["Mumbai"],
+    }
+
+    # ── All courses: (programme_name, school_code, campus_name) ──
     courses = [
+        # ============================================================
+        # SBM - School of Business Management
+        # ============================================================
+        # SBM Mumbai
         ("MBA", "SBM", "Mumbai"),
         ("MBA (Human Resources)", "SBM", "Mumbai"),
         ("MBA-Pharmaceuticals Management", "SBM", "Mumbai"),
@@ -104,6 +139,8 @@ def seed_master_data(conn):
         ("MBA - Retail Management", "SBM", "Mumbai"),
         ("MBA - Rural Marketing", "SBM", "Mumbai"),
         ("MBA - Service Management", "SBM", "Mumbai"),
+        ("MBA (Digital Transformation)", "SBM", "Mumbai"),
+        ("MBA (Real Estate Management)", "SBM", "Mumbai"),
         ("Diploma in Business Management", "SBM", "Mumbai"),
         ("Diploma in Financial Management", "SBM", "Mumbai"),
         ("Diploma in Human Resource Management", "SBM", "Mumbai"),
@@ -123,16 +160,16 @@ def seed_master_data(conn):
         ("Post Graduate Diploma in Management", "SBM", "Mumbai"),
         ("Post Graduate Diploma in Pharmaceuticals Management", "SBM", "Mumbai"),
         ("Post Graduate Diploma in Real Estate Management", "SBM", "Mumbai"),
-        ("MBA (Digital Transformation)", "SBM", "Mumbai"),
-        ("MBA (Real Estate Management)", "SBM", "Mumbai"),
-        ("Master of Business Administration (Executive - Pharma Management)", "SBM", "Mumbai"),
         ("Post Graduate Diploma in Rural Marketing", "SBM", "Mumbai"),
-        ("Master of Administrative Management", "SBM", "Mumbai"),
-        ("Master of Human Resources Development Management", "SBM", "Mumbai"),
-        ("Master of Financial Management", "SBM", "Mumbai"),
-        ("Master of Management Studies", "SBM", "Mumbai"),
-        ("Master of Marketing Management", "SBM", "Mumbai"),
+        ("Master of Administrative Management (Mumbai University)", "SBM", "Mumbai"),
+        ("Master of Human Resources Development Management (Mumbai University)", "SBM", "Mumbai"),
+        ("Master of Financial Management (Mumbai University)", "SBM", "Mumbai"),
+        ("Master of Management Studies (Mumbai University)", "SBM", "Mumbai"),
+        ("Master of Marketing Management (Mumbai University)", "SBM", "Mumbai"),
+        ("Master of Business Administration (Executive - Pharma Management) - DRL Course", "SBM", "Mumbai"),
+        ("Master of Business Administration (Part Time - Customised Programme for AIRTEL Executives)", "SBM", "Mumbai"),
         ("Doctor of Philosophy", "SBM", "Mumbai"),
+        # SBM Bangalore
         ("Post Graduate Diploma in Business Management (MPE)", "SBM", "Bangalore"),
         ("PGDM", "SBM", "Bangalore"),
         ("MBA", "SBM", "Bangalore"),
@@ -141,15 +178,22 @@ def seed_master_data(conn):
         ("Post Graduate Diploma in Data Science and Analytics (Executive)", "SBM", "Bangalore"),
         ("Post Graduate Diploma in Management(Executive)", "SBM", "Bangalore"),
         ("Master of Business Administration", "SBM", "Bangalore"),
+        # SBM Hyderabad
         ("PGDM", "SBM", "Hyderabad"),
         ("Post Graduate Diploma in Management - Executive", "SBM", "Hyderabad"),
         ("Post Graduate Diploma in Business Management (MPE)", "SBM", "Hyderabad"),
         ("Post Graduate Diploma in Management(Executive)", "SBM", "Hyderabad"),
         ("Master of Business Administration", "SBM", "Hyderabad"),
+        # SBM Indore
         ("PG Diploma in Business Mgmt", "SBM", "Indore"),
         ("Master of Business Administration", "SBM", "Indore"),
+        # SBM Navi Mumbai
         ("Post Graduate Diploma in Management", "SBM", "Navi Mumbai"),
         ("Master of Business Administration", "SBM", "Navi Mumbai"),
+
+        # ============================================================
+        # MPSTME - Mukesh Patel School of Technology Management & Engineering
+        # ============================================================
         # MPSTME Mumbai
         ("B Tech (Civil Engineering)", "MPSTME", "Mumbai"),
         ("B Tech (Computer Engineering)", "MPSTME", "Mumbai"),
@@ -167,6 +211,7 @@ def seed_master_data(conn):
         ("M.Tech (Industrial Automation)", "MPSTME", "Mumbai"),
         ("M.Tech (Information Technology)", "MPSTME", "Mumbai"),
         ("M.Tech (Data Sciences)", "MPSTME", "Mumbai"),
+        ("M. Tech Artificial Intelligence", "MPSTME", "Mumbai"),
         ("MBA (Tech.) (Chemical)", "MPSTME", "Mumbai"),
         ("MBA (Tech.) (Civil)", "MPSTME", "Mumbai"),
         ("MBA (Tech.) (Computer)", "MPSTME", "Mumbai"),
@@ -184,11 +229,11 @@ def seed_master_data(conn):
         ("Certificate Program in Business Analytic", "MPSTME", "Mumbai"),
         ("PGDM (Real Estate Construction Mang)", "MPSTME", "Mumbai"),
         ("B. Tech Electronics", "MPSTME", "Mumbai"),
+        ("B.Tech. (Electrical Engineering)", "MPSTME", "Mumbai"),
         ("B.Tech Artificial Intelligence", "MPSTME", "Mumbai"),
         ("B.Tech Cyber Security", "MPSTME", "Mumbai"),
         ("B. Tech Computer Science and Business System", "MPSTME", "Mumbai"),
-        ("M. Tech Artificial Intelligence", "MPSTME", "Mumbai"),
-        ("B Tech Data Science", "MPSTME", "Mumbai"),
+        ("B.Tech Data Science", "MPSTME", "Mumbai"),
         # MPSTME Shirpur
         ("B.Tech (Civil Engineering)", "MPSTME", "Shirpur"),
         ("B Tech (Computer Engineering)", "MPSTME", "Shirpur"),
@@ -204,7 +249,20 @@ def seed_master_data(conn):
         ("MBA (Tech.) (Mechanical)", "MPSTME", "Shirpur"),
         ("Diploma in Textile Technology", "MPSTME", "Shirpur"),
         ("PG Diploma in Textile process", "MPSTME", "Shirpur"),
-        # SPPSPTM Mumbai
+
+        # ============================================================
+        # STME - School of Technology Management & Engineering
+        # ============================================================
+        ("MBA Tech (COMPUTER)", "STME", "Navi Mumbai"),
+        ("B.Tech Computer Science and Business System (Specialization)", "STME", "Navi Mumbai"),
+        ("B Tech Computer Engineering", "STME", "Navi Mumbai"),
+        ("B Tech Artificial Intelligence AND Data Science", "STME", "Navi Mumbai"),
+        ("MBA TECH-COMPUTER", "STME", "Indore"),
+        ("B.TECH COMPUTER SCIENCE AND BUSINESS SYSTEM", "STME", "Indore"),
+
+        # ============================================================
+        # SPPSPTM - Shobhaben Pratapbhai Patel School of Pharmacy & Technology Management
+        # ============================================================
         ("B.Pharm and M.PHARM", "SPPSPTM", "Mumbai"),
         ("B.Pharm and MBA(Pharma.Tech.)", "SPPSPTM", "Mumbai"),
         ("Bachelor of Pharmacy", "SPPSPTM", "Mumbai"),
@@ -212,19 +270,34 @@ def seed_master_data(conn):
         ("M.Pharm (Pharmaceutics)", "SPPSPTM", "Mumbai"),
         ("M.Pharm (Pharmacology)", "SPPSPTM", "Mumbai"),
         ("M.Pharm (Quality Assurance)", "SPPSPTM", "Mumbai"),
+        ("M.Pharm (Q A) and MBA(PT HCM)", "SPPSPTM", "Mumbai"),
+        ("M.Pharm(Pharmaceutics) and MBA(PT HCM)", "SPPSPTM", "Mumbai"),
+        ("M.Pharm (Pharm.Analysis) and MBA(PT HCM)", "SPPSPTM", "Mumbai"),
+        ("D Pharm", "SPPSPTM", "Mumbai"),
         ("M.Pharm (Pharmaceutical Engineering)", "SPPSPTM", "Mumbai"),
         ("M.Pharm (Pharm Biotechnology)", "SPPSPTM", "Mumbai"),
         ("M.Pharm (Clinical Pharmacy)", "SPPSPTM", "Mumbai"),
         ("M.Pharm (Pharmaceutical Chemistry)", "SPPSPTM", "Mumbai"),
+        ("M.Pharm(Clinical Pharmacy) and MBA(PT HCM)", "SPPSPTM", "Mumbai"),
+        ("M.Pharm(Industrial Pharmacy)+MBA(PT HC)", "SPPSPTM", "Mumbai"),
         ("M.Pharm (Industrial Pharmacy)", "SPPSPTM", "Mumbai"),
-        ("D Pharm", "SPPSPTM", "Mumbai"),
         ("M.Sc Applied Pharm Analysis", "SPPSPTM", "Mumbai"),
         ("M.Sc Applied Pharm Bio Informatics", "SPPSPTM", "Mumbai"),
         ("M.Sc Applied Pharm Microbiology", "SPPSPTM", "Mumbai"),
+        ("P T M.Pharm (Pharmaceutical Chemistry)", "SPPSPTM", "Mumbai"),
+        ("P T M.Pharm (Pharmacology)", "SPPSPTM", "Mumbai"),
+        ("P T M.Pharm (Pharmaceutics)", "SPPSPTM", "Mumbai"),
+        ("M. Pharma (Pharmaceutical Chemistry)", "SPPSPTM", "Mumbai"),
+        ("M.Pharma (Pharm Anaysis)", "SPPSPTM", "Mumbai"),
         ("Pre Ph.D. (Pharm. Sciences)", "SPPSPTM", "Mumbai"),
         ("Pre Ph.D. (Applied Ph. Sc.)", "SPPSPTM", "Mumbai"),
         ("Doctor of Philosophy (Applied Pharm Sc.)", "SPPSPTM", "Mumbai"),
+        ("M.Pharm (Pharma Tech) and MBA(PT and HCM)", "SPPSPTM", "Mumbai"),
         ("Doctor of Philosophy (Pharm Sci)", "SPPSPTM", "Mumbai"),
+
+        # ============================================================
+        # SPTM - School of Pharmacy & Technology Management
+        # ============================================================
         # SPTM Shirpur
         ("B.Pharm and M.PHARM", "SPTM", "Shirpur"),
         ("B.Pharm and MBA (Pharma.Tech.)", "SPTM", "Shirpur"),
@@ -232,26 +305,36 @@ def seed_master_data(conn):
         ("M.Pharm (Pharmaceutics)", "SPTM", "Shirpur"),
         ("M.Pharm (Pharmacology)", "SPTM", "Shirpur"),
         ("M.Pharm (Quality Assurance)", "SPTM", "Shirpur"),
+        ("M.Pharm (Q A) and MBA(PT HCM)", "SPTM", "Shirpur"),
+        ("M.Pharm(Pharmaceutics) and MBA(PT HCM)", "SPTM", "Shirpur"),
+        ("M.Pharm (Pharm.Analysis) and MBA(PT HCM)", "SPTM", "Shirpur"),
+        ("M. Pharma (Pharmaceutical Chemistry)", "SPTM", "Shirpur"),
         ("D.Pharm", "SPTM", "Shirpur"),
         # SPTM Hyderabad
         ("B.Pharm + MBA (Pharma Tech.)", "SPTM", "Hyderabad"),
-        # BSSA Mumbai
+
+        # ============================================================
+        # BSSA - Balwant Sheth School of Architecture
+        # ============================================================
         ("Bachelor of Architecture", "BSSA", "Mumbai"),
         ("Master of Architecture", "BSSA", "Mumbai"),
-        # SDSOS Mumbai
+
+        # ============================================================
+        # SDSOS - Sunandan Divatia School of Science
+        # ============================================================
         ("Certificate Course in Molecular Medicine", "SDSOS", "Mumbai"),
         ("Certificate Course in Molecular Oncology", "SDSOS", "Mumbai"),
-        ("M.Sc - Biological Sciences", "SDSOS", "Mumbai"),
-        ("M.Sc - Chemical Sciences", "SDSOS", "Mumbai"),
+        ("M.Sc -Biological Sciences", "SDSOS", "Mumbai"),
+        ("M.Sc -Chemical Sciences", "SDSOS", "Mumbai"),
         ("M.Sc (Statistics)", "SDSOS", "Mumbai"),
         ("Ph.D in Biological Sciences", "SDSOS", "Mumbai"),
         ("Ph.D in Chemical Sciences", "SDSOS", "Mumbai"),
         ("Master of Physiotherapy", "SDSOS", "Mumbai"),
         ("P.G. Diploma in Non-Invasive Cardiology", "SDSOS", "Mumbai"),
+        ("Bachelor of Science (App Stat and Anal)", "SDSOS", "Mumbai"),
         ("MSc 5 Yr Integrated in Biomedical Science", "SDSOS", "Mumbai"),
         ("M.Sc. (Applied Statistics and Analytics)", "SDSOS", "Mumbai"),
         ("B.Sc. in Biomedical Science", "SDSOS", "Mumbai"),
-        ("Bachelor of Science (Applied Statistics and Analytics)", "SDSOS", "Mumbai"),
         ("B. Sc. (Animation and VFX)", "SDSOS", "Mumbai"),
         ("M.Sc. (Applied Psychology)", "SDSOS", "Mumbai"),
         ("M.Sc. Statistics And Data Science", "SDSOS", "Mumbai"),
@@ -260,45 +343,149 @@ def seed_master_data(conn):
         ("Bachelor of Science (Animation & VFX)", "SDSOS", "Mumbai"),
         # SDSOS Bangalore
         ("Bachelor of Science (Statistics and Analytics)", "SDSOS", "Bangalore"),
-        # ASMSOC Mumbai
+
+        # ============================================================
+        # SOS - School of Science
+        # ============================================================
+        ("Bachelor of Science (ASA)", "SOS", "Navi Mumbai"),
+        ("B.Sc (Applied Statistics and Analytics)", "SOS", "Navi Mumbai"),
+        ("BSc Applied Psychology", "SOS", "Navi Mumbai"),
+        ("BSc Data Science", "SOS", "Navi Mumbai"),
+        ("BSc Artificial Intelligence", "SOS", "Navi Mumbai"),
+        ("Bachelor of Science (Statistics and Analytics)", "SOS", "Bangalore"),
+        ("BACHELOR OF SCIENCE (APPLIED STATISTICS and ANALYTICS)", "SOS", "Bangalore"),
+        ("B.Sc. (Applied Statistics And Analytics)", "SOS", "Hyderabad"),
+
+        # ============================================================
+        # ASMSOC - Anil Surendra Modi School of Commerce
+        # ============================================================
         ("B.Com (Hons.)", "ASMSOC", "Mumbai"),
         ("B.Sc.(Finance)", "ASMSOC", "Mumbai"),
         ("Bachelor of Business Administration", "ASMSOC", "Mumbai"),
         ("PGDBM (Tourism)", "ASMSOC", "Mumbai"),
         ("M.sc. Finance", "ASMSOC", "Mumbai"),
         ("Master in Management Studies", "ASMSOC", "Mumbai"),
-        # SAMSOE
+
+        # ============================================================
+        # SOC - School of Commerce
+        # ============================================================
+        ("Bachelor of Business Administration", "SOC", "Navi Mumbai"),
+        ("Bachelor of Commerce with (Honours)", "SOC", "Navi Mumbai"),
+        ("B.Sc Finance", "SOC", "Navi Mumbai"),
+        ("BSC Economics", "SOC", "Navi Mumbai"),
+        ("BACHELOR OF BUSINESS ADMINISTRATION", "SOC", "Indore"),
+        ("BACHELOR OF COMMERCE (HONS.)", "SOC", "Indore"),
+        ("B.Sc Finance", "SOC", "Indore"),
+        ("BSC Economics", "SOC", "Indore"),
+        ("BACHELOR OF BUSINESS ADMINISTRATION", "SOC", "Bangalore"),
+        ("B.Sc.Finance", "SOC", "Bangalore"),
+        ("B.Com.(Hons.)", "SOC", "Bangalore"),
+        ("BBA", "SOC", "Hyderabad"),
+        ("B.Com (Hons)", "SOC", "Hyderabad"),
+        ("B.Sc Finance", "SOC", "Hyderabad"),
+        ("BSC Economics", "SOC", "Hyderabad"),
+        ("B.B.A", "SOC", "Dhule"),
+        ("B.Com (Hons.)", "SOC", "Dhule"),
+
+        # ============================================================
+        # SAMSOE - Sarla Anil Modi School of Economics
+        # ============================================================
         ("B.Sc (Economics)", "SAMSOE", "Mumbai"),
         ("M.Sc (Economics)", "SAMSOE", "Mumbai"),
         ("BSC Economics", "SAMSOE", "Bangalore"),
-        # SOL Mumbai
+
+        # ============================================================
+        # SOE - School of Economics
+        # ============================================================
+        ("B.Sc. Economics", "SOE", "Navi Mumbai"),
+
+        # ============================================================
+        # SOL - Kirit P. Mehta School of Law
+        # ============================================================
+        ("BA L.L.B (Hons)", "SOL", "Mumbai"),
+        ("BBA L.L.B(Hons)", "SOL", "Mumbai"),
         ("LL.M (Corporate Law)", "SOL", "Mumbai"),
         ("LL.M (Intellectual Property Law)", "SOL", "Mumbai"),
         ("Certi. Course in Intellectual Property", "SOL", "Mumbai"),
         ("DIPLOMA IN DRUG REGULATORY IP", "SOL", "Mumbai"),
         ("P G Diploma in IPRM", "SOL", "Mumbai"),
         ("PG Dip. In Patent Law and Practice", "SOL", "Mumbai"),
-        ("BA L.L.B (Hons)", "SOL", "Mumbai"),
-        ("BBA L.L.B(Hons)", "SOL", "Mumbai"),
         ("LL.M (Constitutional Law)", "SOL", "Mumbai"),
         ("LL.M (Financial Regulations)", "SOL", "Mumbai"),
-        # SOL other campuses
-        ("B.A LLB (Hons.)", "SOL", "Navi Mumbai"),
-        ("BBA LLB (Hons.)", "SOL", "Navi Mumbai"),
-        ("B.A LLB (HONS.)", "SOL", "Indore"),
-        ("BBA LLB (HONS.)", "SOL", "Indore"),
+        # SOL Bangalore
         ("B.A. LL.B.(Hons.)", "SOL", "Bangalore"),
         ("B.B.A. LLB (HONS.)", "SOL", "Bangalore"),
+        ("LLB (HONS.)", "SOL", "Bangalore"),
+        # SOL Navi Mumbai
+        ("B.A LLB (Hons.)", "SOL", "Navi Mumbai"),
+        ("BBA LLB (Hons.)", "SOL", "Navi Mumbai"),
+        # SOL Indore
+        ("B.A LLB (HONS.)", "SOL", "Indore"),
+        ("BBA LLB (HONS.)", "SOL", "Indore"),
+        # SOL Hyderabad
         ("B.B.A. LL.B.(Hons.)", "SOL", "Hyderabad"),
         ("LL.B.(Hons.)", "SOL", "Hyderabad"),
-        ("LLB (HONS.)", "SOL", "Bangalore"),
-        # SODesign
+
+        # ============================================================
+        # SODesign - School of Design
+        # ============================================================
         ("Bachelor of Design", "SODesign", "Mumbai"),
-        # SLA
+
+        # ============================================================
+        # SLA - Jyoti Dalal School of Liberal Arts
+        # ============================================================
         ("Bachelor of Arts", "SLA", "Mumbai"),
-        # SAST
+
+        # ============================================================
+        # SOPA - School of Performing Arts
+        # ============================================================
+        ("Bachelor of Performing Arts", "SOPA", "Mumbai"),
+        ("Bachelor of Arts - Music (Western Contemporary Music)", "SOPA", "Mumbai"),
+        ("B.A. Music (Indian Music)", "SOPA", "Mumbai"),
+
+        # ============================================================
+        # SOHM - School of Hospitality Management
+        # ============================================================
+        ("BBA-Hospitality Operations and Management", "SOHM", "Navi Mumbai"),
+
+        # ============================================================
+        # SOMS - School of Mathematics, Applied Statistics & Analytics
+        # ============================================================
+        ("Bachelor of Science in Mathematics (Honors)", "SOMS", "Mumbai"),
+
+        # ============================================================
+        # SOBA - School of Branding & Advertising
+        # ============================================================
+        ("Bachelor of Business Administration in Branding and Advertising", "SOBA", "Mumbai"),
+
+        # ============================================================
+        # CIED - Centre for Interior Environment & Design
+        # ============================================================
+        ("B.A. (Honours) Interior Environment And Design", "CIED", "Mumbai"),
+
+        # ============================================================
+        # COE - Centre of Excellence
+        # ============================================================
+        ("Master of Business Administration - Business Analytics", "COE", "Mumbai"),
+        ("Post Graduate Diploma in Business Analytics", "COE", "Mumbai"),
+
+        # ============================================================
+        # SAST - School of Agricultural Sciences & Technology
+        # ============================================================
         ("Bachelor of Science in Agriculture", "SAST", "Shirpur"),
-        # NGA-SCE (Centre of Distance & Online Education)
+
+        # ============================================================
+        # PDSE - Pravin Dalal School of Entrepreneurship & Family Business Management
+        # ============================================================
+        ("MBA-Entrepreneurship and Family Business", "PDSE", "Mumbai"),
+        ("Integrated MBA Entrepreneurship and Family Business", "PDSE", "Mumbai"),
+        ("Bachelor of Business Administration (Entrepreneurship and Family Business) Exit after 3 Years", "PDSE", "Mumbai"),
+        ("Bachelor in Business Management and Marketing", "PDSE", "Mumbai"),
+        ("MBA (Entrepreneurship)", "PDSE", "Mumbai"),
+
+        # ============================================================
+        # NGA-SCE - Centre of Distance and Online Education
+        # ============================================================
         ("Post Graduate Diploma in Financial Management", "NGA-SCE", "Mumbai"),
         ("Advanced Certificate Program In Business Management", "NGA-SCE", "Mumbai"),
         ("Advanced Certificate Program in Digital Marketing", "NGA-SCE", "Mumbai"),
@@ -325,107 +512,88 @@ def seed_master_data(conn):
         ("Diploma in Service Management", "NGA-SCE", "Mumbai"),
         ("Diploma in Banking and Finance Management", "NGA-SCE", "Mumbai"),
         ("Diploma in Operations Management", "NGA-SCE", "Mumbai"),
+        ("Diploma in Business Management for Bajaj Finance Limited", "NGA-SCE", "Mumbai"),
         ("Post Graduate Diploma in Banking Financial Management", "NGA-SCE", "Mumbai"),
         ("Post Graduate Diploma in Business Management", "NGA-SCE", "Mumbai"),
+        ("Post Graduate Diploma in Financial Management", "NGA-SCE", "Mumbai"),
         ("Post Graduate Diploma in General Management", "NGA-SCE", "Mumbai"),
         ("Post Graduate Diploma in Human Resource Management", "NGA-SCE", "Mumbai"),
         ("Post Graduate Diploma in International Trade Management", "NGA-SCE", "Mumbai"),
         ("Post Graduate Diploma in Information Technology and Systems Management", "NGA-SCE", "Mumbai"),
         ("Post Graduate Diploma in Marketing Management", "NGA-SCE", "Mumbai"),
+        ("Post Graduate Diploma in Marketing Management-MLI", "NGA-SCE", "Mumbai"),
         ("Post Graduate Diploma in Retail Management", "NGA-SCE", "Mumbai"),
         ("Post Graduate Diploma in Supply Chain Management", "NGA-SCE", "Mumbai"),
         ("Post Graduate Diploma in Operations Management", "NGA-SCE", "Mumbai"),
+        ("PG Diploma in Operations Management", "NGA-SCE", "Mumbai"),
+        ("PGDBM (Information Technology and Systems Management)", "NGA-SCE", "Mumbai"),
         ("Management Program in Data Visualization", "NGA-SCE", "Mumbai"),
         ("Executive Program in Big Data and Machine Learning", "NGA-SCE", "Mumbai"),
         ("Certificate Program in Business Management", "NGA-SCE", "Mumbai"),
+        ("Certificate Program in Business Management - Specialization in Sales", "NGA-SCE", "Mumbai"),
+        ("Certificate Program in IT Management", "NGA-SCE", "Mumbai"),
+        ("Certificate Program in Operations Management", "NGA-SCE", "Mumbai"),
+        ("Certificate Program in Project Management", "NGA-SCE", "Mumbai"),
+        ("Certificate Program in Women Leadership CP-WL", "NGA-SCE", "Mumbai"),
+        ("Certificate Program in Managerial Effectiveness CP-ME", "NGA-SCE", "Mumbai"),
         ("Professional Diploma in Digital Marketing", "NGA-SCE", "Mumbai"),
-        ("MBA (WX) for Working Executives", "NGA-SCE", "Mumbai"),
         ("Professional Diploma in Wealth Management", "NGA-SCE", "Mumbai"),
+        ("Professional Diploma in Digital Marketing PDDM", "NGA-SCE", "Mumbai"),
+        ("MBA (WX) for Working Executives", "NGA-SCE", "Mumbai"),
         ("Master of Science in Applied Finance", "NGA-SCE", "Mumbai"),
-        ("Diploma in Business Management for Bajaj Finance Limited", "NGA-SCE", "Mumbai"),
         ("MBA Executive - Specialization in Business Analytics", "NGA-SCE", "Mumbai"),
+        ("Post Graduate Diploma in Business Management with specialization in Banking and Finance Management", "NGA-SCE", "Mumbai"),
+        ("Post Graduate Diploma in Business Management with specialization in Financial Management", "NGA-SCE", "Mumbai"),
+        ("Post Graduate Diploma in Business Management with specialization in Human Resource Management", "NGA-SCE", "Mumbai"),
+        ("Post Graduate Diploma in Business Management with specialization in Marketing Management", "NGA-SCE", "Mumbai"),
+        ("Post Graduate Diploma in Business Management with specialization in Retail Management", "NGA-SCE", "Mumbai"),
+        ("Post Graduate Diploma in Business Management with specialization in International Trade Management", "NGA-SCE", "Mumbai"),
+        ("Post Graduate Diploma in Business Management with specialization in Supply Chain Management", "NGA-SCE", "Mumbai"),
+        ("Post Graduate Diploma in Business Management with specialization in Operations Management", "NGA-SCE", "Mumbai"),
+        ("Post Graduate Diploma in Business Management with specialization in Information Technology and Systems Management", "NGA-SCE", "Mumbai"),
         ("Bachelors of Business Administration", "NGA-SCE", "Mumbai"),
         ("B.Com Bachelor of Commerce", "NGA-SCE", "Mumbai"),
         ("BBA Bachelor of Business Administration", "NGA-SCE", "Mumbai"),
         ("BBA-BA Bachelor of Business Administration (Business Analytics)", "NGA-SCE", "Mumbai"),
         ("M.Sc (AI) Master of Science (Artificial Intelligence)", "NGA-SCE", "Mumbai"),
-        ("M.Sc. (AI)-DL Master of Science (AI and Deep Learning)", "NGA-SCE", "Mumbai"),
-        ("M.Sc. (AI) - DO Master of Science (AI and Dev Ops)", "NGA-SCE", "Mumbai"),
-        ("M.Sc. (AI and ML Ops) Master of Science (AI and Machine Learning Ops)", "NGA-SCE", "Mumbai"),
+        ("M.Sc. (AI)-DL Master of Science (Artificial Intelligence and Deep Learning)", "NGA-SCE", "Mumbai"),
+        ("M.Sc. (AI) - DO Master of Science (Artificial Intelligence and Dev Ops)", "NGA-SCE", "Mumbai"),
+        ("M.Sc. (AI and ML Ops) Master of Science (Artificial Intelligence and Machine Learning Ops)", "NGA-SCE", "Mumbai"),
         ("PC-DS Professional Certificate in Data Science", "NGA-SCE", "Mumbai"),
         ("PD-DS Professional Diploma in Data Science", "NGA-SCE", "Mumbai"),
         ("PC-DM Professional Certificate in Digital Marketing", "NGA-SCE", "Mumbai"),
         ("C-DMA Certificate in Digital Marketing Analytics", "NGA-SCE", "Mumbai"),
         ("C-SEM Certificate in Search Engine Marketing", "NGA-SCE", "Mumbai"),
+        ("C-SEM and DMA Certificate in Search Engine Marketing and Digital Marketing Analytics", "NGA-SCE", "Mumbai"),
+        ("C-SEM and SMM Certificate in Search Engine Marketing and Social Media and Content Marketing", "NGA-SCE", "Mumbai"),
         ("C-SMM Certificate in Social Media and Content Marketing", "NGA-SCE", "Mumbai"),
-        ("MBA - Business Management", "NGA-SCE", "Mumbai"),
-        ("MBA - Operations Management", "NGA-SCE", "Mumbai"),
-        ("MBA - Human Resource Management", "NGA-SCE", "Mumbai"),
-        ("MBA - Financial Management", "NGA-SCE", "Mumbai"),
-        ("MBA - Banking and Finance Management", "NGA-SCE", "Mumbai"),
-        ("MBA - International Trade Management", "NGA-SCE", "Mumbai"),
-        ("MBA - Marketing Management", "NGA-SCE", "Mumbai"),
-        ("MBA - Supply Chain Management", "NGA-SCE", "Mumbai"),
-        ("MBA - Retail Management", "NGA-SCE", "Mumbai"),
-        ("MBA - Information Technology and Systems Management", "NGA-SCE", "Mumbai"),
+        ("C-SMM and DMA Certificate in Social Media and Content Marketing and Digital Marketing Analytics", "NGA-SCE", "Mumbai"),
+        # NGA-SCE MBA programmes
+        ("Master of Business Administration - Business Management MBA (BM)", "NGA-SCE", "Mumbai"),
+        ("Master of Business Administration - Operations Management MBA (OM)", "NGA-SCE", "Mumbai"),
+        ("Master of Business Administration - Human Resource Management MBA (HRM)", "NGA-SCE", "Mumbai"),
+        ("Master of Business Administration - Financial Management MBA (FM)", "NGA-SCE", "Mumbai"),
+        ("Master of Business Administration - Banking and Finance Management MBA (BFM)", "NGA-SCE", "Mumbai"),
+        ("Master of Business Administration - International Trade Management MBA (ITM)", "NGA-SCE", "Mumbai"),
+        ("Master of Business Administration - Marketing Management MBA (MM)", "NGA-SCE", "Mumbai"),
+        ("Master of Business Administration - Supply Chain Management MBA (SCM)", "NGA-SCE", "Mumbai"),
+        ("Master of Business Administration - Retail Management MBA (RM)", "NGA-SCE", "Mumbai"),
+        ("Master of Business Administration - Information Technology and Systems Management MBA (ITSM)", "NGA-SCE", "Mumbai"),
+        ("Master of Science in Artificial Intelligence M.Sc. (AI)", "NGA-SCE", "Mumbai"),
+        ("Master of Science in Artificial Intelligence - Deep Learning M.Sc. (AI) - DL", "NGA-SCE", "Mumbai"),
+        ("Master of Science in Artificial Intelligence - Dev Ops M.Sc. (AI) - DO", "NGA-SCE", "Mumbai"),
+        ("Bachelor of Business Administration BBA", "NGA-SCE", "Mumbai"),
+        ("Bachelor of Business Administration - Business Analytics BBA-BA", "NGA-SCE", "Mumbai"),
+        ("Professional Certificate in Data Science PC-DS", "NGA-SCE", "Mumbai"),
+        ("Professional Diploma in Data Science PD-DS", "NGA-SCE", "Mumbai"),
+        ("Certificate in Search Engine Marketing C-SEM", "NGA-SCE", "Mumbai"),
+        ("Certificate in Social Media and Content Marketing C-SMM", "NGA-SCE", "Mumbai"),
+        ("Certificate in Digital Marketing Analytics C-DMA", "NGA-SCE", "Mumbai"),
+        ("Certificate in Search Engine Marketing and Digital Marketing Analytics C-SEM and DMA", "NGA-SCE", "Mumbai"),
+        ("Certificate in Search Engine Marketing and Social Media and Content Marketing C-SEM and SMM", "NGA-SCE", "Mumbai"),
+        ("Professional Certificate in Digital Marketing PC-DM", "NGA-SCE", "Mumbai"),
+        ("Certificate in Social Media and Content Marketing and Digital Marketing Analytics C-SMM and DMA", "NGA-SCE", "Mumbai"),
         ("Others", "NGA-SCE", "Mumbai"),
-        # SOC
-        ("Bachelor of Business Administration", "SOC", "Navi Mumbai"),
-        ("Bachelor of Commerce with (Honours)", "SOC", "Navi Mumbai"),
-        ("B.Sc Finance", "SOC", "Navi Mumbai"),
-        ("BSC Economics", "SOC", "Navi Mumbai"),
-        ("BACHELOR OF BUSINESS ADMINISTRATION", "SOC", "Indore"),
-        ("BACHELOR OF COMMERCE (HONS.)", "SOC", "Indore"),
-        ("B.Sc Finance", "SOC", "Indore"),
-        ("BSC Economics", "SOC", "Indore"),
-        ("BACHELOR OF BUSINESS ADMINISTRATION", "SOC", "Bangalore"),
-        ("B.Sc.Finance", "SOC", "Bangalore"),
-        ("B.Com.(Hons.)", "SOC", "Bangalore"),
-        ("BBA", "SOC", "Hyderabad"),
-        ("B.Com (Hons)", "SOC", "Hyderabad"),
-        ("B.Sc Finance", "SOC", "Hyderabad"),
-        ("BSC Economics", "SOC", "Hyderabad"),
-        ("B.B.A", "SOC", "Dhule"),
-        ("B.Com (Hons.)", "SOC", "Dhule"),
-        # STME
-        ("MBA Tech (COMPUTER)", "STME", "Navi Mumbai"),
-        ("B.Tech Computer Science and Business System", "STME", "Navi Mumbai"),
-        ("B Tech Computer Engineering", "STME", "Navi Mumbai"),
-        ("B Tech Artificial Intelligence AND Data Science", "STME", "Navi Mumbai"),
-        ("MBA TECH-COMPUTER", "STME", "Indore"),
-        ("B.TECH COMPUTER SCIENCE AND BUSINESS SYSTEM", "STME", "Indore"),
-        # SOS
-        ("Bachelor of Science (ASA)", "SOS", "Navi Mumbai"),
-        ("B.Sc (Applied Statistics and Analytics)", "SOS", "Navi Mumbai"),
-        ("BSc Applied Psychology", "SOS", "Navi Mumbai"),
-        ("BSc Data Science", "SOS", "Navi Mumbai"),
-        ("BSc Artificial Intelligence", "SOS", "Navi Mumbai"),
-        ("Bachelor of Science (Statistics and Analytics)", "SOS", "Bangalore"),
-        ("BACHELOR OF SCIENCE (APPLIED STATISTICS and ANALYTICS)", "SOS", "Bangalore"),
-        ("B.Sc. (Applied Statistics And Analytics)", "SOS", "Hyderabad"),
-        # SOHM
-        ("BBA-Hospitality Operations and Management", "SOHM", "Navi Mumbai"),
-        # SOPA
-        ("Bachelor of Performing Arts", "SOPA", "Mumbai"),
-        ("Bachelor of Arts - Music (Western Contemporary Music)", "SOPA", "Mumbai"),
-        ("B.A. Music (Indian Music)", "SOPA", "Mumbai"),
-        # CIED
-        ("B.A. (Honours) Interior Environment And Design", "CIED", "Mumbai"),
-        # SOMS
-        ("Bachelor of Science in Mathematics (Honors)", "SOMS", "Mumbai"),
-        # SOBA
-        ("Bachelor of Business Administration in Branding and Advertising", "SOBA", "Mumbai"),
-        # COE
-        ("Master of Business Administration - Business Analytics", "COE", "Mumbai"),
-        ("Post Graduate Diploma in Business Analytics", "COE", "Mumbai"),
-        # SOE
-        ("B.Sc. Economics", "SOE", "Navi Mumbai"),
-        # PDSE
-        ("MBA-Entrepreneurship and Family Business", "PDSE", "Mumbai"),
-        ("Integrated MBA Entrepreneurship and Family Business", "PDSE", "Mumbai"),
-        ("Bachelor of Business Administration (Entrepreneurship and Family Business)", "PDSE", "Mumbai"),
-        ("Bachelor in Business Management and Marketing", "PDSE", "Mumbai"),
-        ("MBA (Entrepreneurship)", "PDSE", "Mumbai"),
     ]
 
     with conn.cursor() as cur:
@@ -453,28 +621,33 @@ def seed_master_data(conn):
             )
             campus_id_map[campus] = cur.fetchone()[0]
 
-        # Build school_campuses from courses
-        sc_pairs = set()
-        for _, school_code, campus_name in courses:
-            sc_pairs.add((school_code, campus_name))
+        # Build school_campuses from the official mapping
+        for school_code, campus_list in school_campus_map.items():
+            if school_code in school_id_map:
+                for campus_name in campus_list:
+                    if campus_name in campus_id_map:
+                        cur.execute(
+                            "INSERT INTO school_campuses (school_id, campus_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                            (school_id_map[school_code], campus_id_map[campus_name]),
+                        )
 
-        for school_code, campus_name in sc_pairs:
-            if school_code in school_id_map and campus_name in campus_id_map:
-                cur.execute(
-                    "INSERT INTO school_campuses (school_id, campus_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-                    (school_id_map[school_code], campus_id_map[campus_name]),
-                )
-
-        # Insert programmes
+        # Insert programmes (dedup by name+school+campus)
+        seen = set()
+        inserted = 0
         for prog_name, school_code, campus_name in courses:
+            key = (prog_name.strip(), school_code, campus_name)
+            if key in seen:
+                continue
+            seen.add(key)
             if school_code in school_id_map and campus_name in campus_id_map:
                 cur.execute(
                     "INSERT INTO programmes (name, school_id, campus_id) VALUES (%s, %s, %s)",
-                    (prog_name, school_id_map[school_code], campus_id_map[campus_name]),
+                    (prog_name.strip(), school_id_map[school_code], campus_id_map[campus_name]),
                 )
+                inserted += 1
 
     conn.commit()
-    print(f"[OK] Seeded {len(schools_data)} schools, {len(campuses_data)} campuses, {len(courses)} programmes.")
+    print(f"[OK] Seeded {len(schools_data)} schools, {len(campuses_data)} campuses, {inserted} programmes.")
 
 
 def seed_admin(conn):
