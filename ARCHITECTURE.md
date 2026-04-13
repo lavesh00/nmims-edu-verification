@@ -46,7 +46,6 @@ frontend/src/
     ui/                 # Shadcn UI component library
     PortalHeader.tsx    # NMIMS branded header
     PortalFooter.tsx    # Footer with disclaimer
-    RazorpayModal.tsx   # Payment redirect handler
   pages/                # Route-based page components
   hooks/                # Custom React hooks
   lib/                  # Utilities (cn, fee calculator)

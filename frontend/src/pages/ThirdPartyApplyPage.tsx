@@ -223,6 +223,9 @@ const ThirdPartyApplyPage = () => {
         description: "You will be redirected to the payment gateway...",
       });
 
+      // Store request ID so PaymentSuccessPage can pass it to resolve-gq
+      sessionStorage.setItem("submittedRequestId", verificationId);
+
       // Clear draft and redirect to GrayQuest payment page
       localStorage.removeItem("thirdPartyDraft");
       window.location.href = paymentRes.redirect_url;
@@ -593,16 +596,16 @@ const ThirdPartyApplyPage = () => {
 
       <PortalFooter />
 
-      {/* Payment Modal */}
+      {/* Payment Confirmation Modal */}
       {showPaymentModal && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
           <div className="bg-white w-[420px] p-6 rounded shadow-lg">
             <h3 className="text-lg font-semibold mb-2">
-              Razorpay Secure Payment (Simulation)
+              Confirm Payment
             </h3>
 
             <p className="text-sm text-muted-foreground mb-4">
-              Complete payment to proceed with Education Verification.
+              You will be redirected to the GrayQuest secure payment gateway to complete payment for Education Verification.
             </p>
 
             <div className="space-y-3">
@@ -611,7 +614,7 @@ const ThirdPartyApplyPage = () => {
                 className="btn-primary w-full"
                 disabled={submitting}
               >
-                {submitting ? "Processing..." : "Pay via UPI / Card / Net Banking"}
+                {submitting ? "Processing..." : "Proceed to Payment"}
               </button>
 
               <button
@@ -624,8 +627,7 @@ const ThirdPartyApplyPage = () => {
             </div>
 
             <p className="text-xs text-muted-foreground mt-4">
-              * This is a simulated payment gateway for academic prototype
-              demonstration only.
+              * You will be redirected to GrayQuest's secure payment page to complete your transaction.
             </p>
           </div>
         </div>

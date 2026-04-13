@@ -36,7 +36,9 @@ const PaymentSuccessPage = () => {
           result = await paymentApi.verifyStatus(ref, vid);
         } else {
           // GQ redirect flow: look up by mihpayid (application_code)
-          result = await paymentApi.resolveGq(mihpayid);
+          // Pass vid from sessionStorage so backend can scope the lookup
+          const storedVid = sessionStorage.getItem("submittedRequestId") || undefined;
+          result = await paymentApi.resolveGq(mihpayid, storedVid);
         }
         setStatus(result);
         if (result.paymentStatus === "completed" || result.paymentStatus === "failed" || attempts >= 6) {

@@ -20,8 +20,8 @@ export const paymentApi = {
     api.get(`/payments/verify-status?ref=${encodeURIComponent(ref)}&vid=${encodeURIComponent(vid)}`),
 
   /** Resolve payment by GQ application code (mihpayid) from GQ redirect URL. */
-  resolveGq: (mihpayid: string) =>
-    api.get(`/payments/resolve-gq?mihpayid=${encodeURIComponent(mihpayid)}`),
+  resolveGq: (mihpayid: string, vid?: string) =>
+    api.get(`/payments/resolve-gq?mihpayid=${encodeURIComponent(mihpayid)}${vid ? `&vid=${encodeURIComponent(vid)}` : ""}`),
 
   /** Poll GQ Status API directly (fallback). */
   checkStatus: (verificationId: string) =>

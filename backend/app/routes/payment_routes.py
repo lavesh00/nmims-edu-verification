@@ -323,13 +323,17 @@ def verify_payment_status(
 @router.get("/resolve-gq")
 def resolve_gq_payment(
     mihpayid: str = Query(..., description="GQ application code from redirect URL"),
+    vid: Optional[str] = Query(default=None, description="Verification ID (from sessionStorage)"),
     conn=Depends(get_db),
 ):
     """Resolve payment using GrayQuest redirect params (mihpayid = application_code).
     GQ overwrites our query params on redirect, so the frontend uses this
     to find the payment when ref/vid are not available.
+
+    If vid is provided, the backend can scope the GQ Status API lookup to a single
+    payment instead of enumerating all pending payments.
     """
-    # First check if any payment already has this application code stored
+    # Fast path: check if any payment already has this application code stored
     payment = execute_query(
         conn,
         """SELECT p.*, vr.tracking_number, vr.first_name, vr.last_name,
@@ -342,11 +346,84 @@ def resolve_gq_payment(
         fetch_one=True,
     )
 
-    # If not found locally by application_code, look up by storing app code on
-    # pending payments.  We do NOT enumerate all pending payments (security risk).
-    # The caller must also provide vid so we can scope the lookup.
-    if not payment:
-        logger.info("resolve-gq: application_code %s not found locally", mihpayid)
+    # If not found locally, use vid to look up the specific pending payment
+    # and call GQ Status API for just that one (no blind enumeration).
+    if not payment and vid:
+        pending = execute_query(
+            conn,
+            """SELECT p.*, vr.tracking_number, vr.first_name, vr.last_name,
+                      vr.receiver_email, vr.student_number, vr.status AS vr_status
+               FROM payments p
+               JOIN verification_requests vr ON vr.id = p.verification_id
+               WHERE p.verification_id = %s AND p.payment_status = 'pending'
+               ORDER BY p.created_at DESC LIMIT 1""",
+            (vid,),
+            fetch_one=True,
+        )
+        if pending:
+            try:
+                gq_data = fetch_payment_status(
+                    student_id=pending["student_number"] or vid[:16],
+                    reference_id=pending["gq_reference_id"] or "",
+                )
+                raw_data = gq_data.get("data")
+                entries = [raw_data] if isinstance(raw_data, dict) else (raw_data if isinstance(raw_data, list) else [])
+                match = next((e for e in entries if e.get("application_code") == mihpayid), None)
+                if match:
+                    payment = pending
+                    now = datetime.now(timezone.utc)
+                    verification_id = str(payment["verification_id"])
+                    gq_status = match.get("payment_status", "")
+
+                    if gq_status == "PAID":
+                        execute_query(
+                            conn,
+                            """UPDATE payments SET
+                                payment_status = 'completed',
+                                gq_application_code = %s, gq_order_code = %s,
+                                gq_payment_method = %s, gq_payment_code = %s,
+                                gq_bank_reference_id = %s, transaction_id = %s,
+                                bank_details = %s, paid_at = %s, updated_at = %s
+                               WHERE id = %s""",
+                            (mihpayid, match.get("order_code", ""),
+                             match.get("payment_group", ""), match.get("payment_id", ""),
+                             match.get("bank_reference_id", ""),
+                             match.get("payment_id", "") or mihpayid,
+                             f"GrayQuest {match.get('payment_group', '').upper()}" if match.get("payment_group") else "GrayQuest",
+                             now, now, str(payment["id"])),
+                        )
+                        execute_query(
+                            conn,
+                            """UPDATE verification_requests SET
+                                status = 'PAYMENT_APPROVED', application_status = 'Payment Approved',
+                                updated_at = %s WHERE id = %s AND status NOT IN ('PAYMENT_APPROVED', 'COMPLETED', 'IN_PROCESS')""",
+                            (now, verification_id),
+                        )
+                        conn.commit()
+                        _generate_invoice_number(conn, str(payment["id"]))
+                        _send_tracking_email_if_success(verification_id, float(payment["amount"]), conn)
+                    elif gq_status == "FAILED":
+                        execute_query(
+                            conn,
+                            """UPDATE payments SET payment_status = 'failed',
+                                gq_application_code = %s, updated_at = %s WHERE id = %s""",
+                            (mihpayid, now, str(payment["id"])),
+                        )
+                        conn.commit()
+
+                    # Re-fetch updated payment
+                    payment = execute_query(
+                        conn,
+                        """SELECT p.*, vr.tracking_number, vr.first_name, vr.last_name,
+                                  vr.receiver_email, vr.student_number, vr.status AS vr_status
+                           FROM payments p
+                           JOIN verification_requests vr ON vr.id = p.verification_id
+                           WHERE p.id = %s""",
+                        (str(pending["id"]),),
+                        fetch_one=True,
+                    )
+            except Exception as e:
+                logger.warning("resolve-gq: Error checking GQ for vid=%s: %s", vid, e)
 
     if not payment:
         raise HTTPException(status_code=404, detail="Payment not found for this application code")
