@@ -269,18 +269,26 @@ def track_verification_request(
       - receiver_email (the student/applicant email), OR
       - forwarded_to (reviewer emails from admin forwarding)
     """
-    # First try matching by receiver_email (student tracking flow)
+    # First try matching by tracking_number + receiver_email (student tracking flow)
     req = execute_query(
         conn,
         "SELECT * FROM verification_requests WHERE tracking_number = %s AND receiver_email = %s",
         (tracking_number, email),
         fetch_one=True,
     )
-    # Then try matching by forwarded_to emails (admin forward flow)
+    # Then try tracking_number + forwarded_to (reviewer tracking flow)
     if not req:
         req = execute_query(
             conn,
             "SELECT * FROM verification_requests WHERE tracking_number = %s AND %s = ANY(forwarded_to)",
+            (tracking_number, email),
+            fetch_one=True,
+        )
+    # Fallback: old forwarded emails used UUID as tracking param — try matching by id
+    if not req:
+        req = execute_query(
+            conn,
+            "SELECT * FROM verification_requests WHERE id::text = %s AND %s = ANY(forwarded_to)",
             (tracking_number, email),
             fetch_one=True,
         )
@@ -455,7 +463,10 @@ def _authorize_request_access(
 
     # Path 2: tracking_number + email (matches the public /track endpoint)
     if tracking_number and email:
-        if req.get("tracking_number") and req["tracking_number"] == tracking_number:
+        # Match by tracking_number or by UUID (old forwarded emails used UUID)
+        tn_match = req.get("tracking_number") and req["tracking_number"] == tracking_number
+        id_match = str(req.get("id") or "") == tracking_number
+        if tn_match or id_match:
             email_lower = email.strip().lower()
             # Match receiver_email (student/applicant)
             if (req.get("receiver_email") or "").lower() == email_lower:

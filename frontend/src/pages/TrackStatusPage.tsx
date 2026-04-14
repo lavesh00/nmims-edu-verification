@@ -47,6 +47,10 @@ const TrackStatusPage = () => {
     }
   }, [searchParams]);
 
+  // Use the email from URL params (works for both students and forwarded reviewers)
+  const trackingEmail = searchParams.get("email") || request?.receiverEmail || "";
+  const trackingId = searchParams.get("tracking") || request?.trackingNumber || "";
+
   if (loading) {
     return (
       <div className="min-h-screen flex flex-col bg-background">
@@ -171,8 +175,8 @@ const TrackStatusPage = () => {
                   href={verificationApi.getAttachmentUrlForTracking(
                     request.id,
                     att.id,
-                    request.trackingNumber,
-                    request.receiverEmail,
+                    trackingId,
+                    trackingEmail,
                   )}
                   target="_blank"
                   rel="noopener noreferrer"
