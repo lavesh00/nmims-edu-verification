@@ -157,12 +157,12 @@ def send_verification_email(to_email: str, name: str, token: str = ""):
     _send_email(to_email, subject, html)
 
 
-def send_forward_email(to_emails: list, student_name: str, application_id: str, sender_name: str):
+def send_forward_email(to_emails: list, student_name: str, tracking_number: str, sender_name: str):
     """Send forwarding notification to reviewers with tracking link."""
-    subject = f"NMIMS Verification - Application Forwarded for Review ({application_id[:8].upper()})"
+    subject = f"NMIMS Verification - Application Forwarded for Review ({tracking_number})"
     from urllib.parse import urlencode
     for email in to_emails:
-        query = urlencode({"tracking": application_id, "email": email})
+        query = urlencode({"tracking": tracking_number, "email": email})
         track_url = f"{FRONTEND_URL}/track-status?{query}"
         html = f"""
         <html><body style="font-family: Arial, sans-serif; margin: 20px;">
@@ -170,7 +170,7 @@ def send_forward_email(to_emails: list, student_name: str, application_id: str, 
         <p>Dear Reviewer,</p>
         <p>A verification application has been forwarded to you for review.</p>
         <div style="background: #e3f2fd; border-left: 4px solid #2196f3; padding: 12px; margin: 16px 0;">
-            <strong>Application Reference:</strong> {application_id[:8].upper()}<br>
+            <strong>Tracking Number:</strong> {tracking_number}<br>
             <strong>Student:</strong> {student_name}<br>
             <strong>Forwarded by:</strong> {sender_name}
         </div>

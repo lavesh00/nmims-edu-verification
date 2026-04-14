@@ -740,7 +740,7 @@ def forward_for_review(
     send_forward_email(
         email_list,
         f"{req['first_name']} {req['last_name']}",
-        request_id,
+        req.get("tracking_number") or request_id,
         admin.get("full_name") or admin.get("username"),
     )
 

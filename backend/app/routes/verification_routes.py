@@ -263,13 +263,27 @@ def track_verification_request(
     email: str = Query(...),
     conn=Depends(get_db),
 ):
-    """Track a verification request by tracking number and email. No authentication required."""
+    """Track a verification request by tracking number and email. No authentication required.
+
+    Matches either:
+      - receiver_email (the student/applicant email), OR
+      - forwarded_to (reviewer emails from admin forwarding)
+    """
+    # First try matching by receiver_email (student tracking flow)
     req = execute_query(
         conn,
         "SELECT * FROM verification_requests WHERE tracking_number = %s AND receiver_email = %s",
         (tracking_number, email),
         fetch_one=True,
     )
+    # Then try matching by forwarded_to emails (admin forward flow)
+    if not req:
+        req = execute_query(
+            conn,
+            "SELECT * FROM verification_requests WHERE tracking_number = %s AND %s = ANY(forwarded_to)",
+            (tracking_number, email),
+            fetch_one=True,
+        )
     if not req:
         raise HTTPException(status_code=404, detail="No verification request found with that tracking number and email")
 
@@ -439,14 +453,17 @@ def _authorize_request_access(
             elif user_type == "agency" and str(req.get("agency_id") or "") == str(uid):
                 return req
 
-    # Path 2: tracking_number + email (matches the existing public /track endpoint)
+    # Path 2: tracking_number + email (matches the public /track endpoint)
     if tracking_number and email:
-        if (
-            req.get("tracking_number")
-            and req["tracking_number"] == tracking_number
-            and (req.get("receiver_email") or "").lower() == email.strip().lower()
-        ):
-            return req
+        if req.get("tracking_number") and req["tracking_number"] == tracking_number:
+            email_lower = email.strip().lower()
+            # Match receiver_email (student/applicant)
+            if (req.get("receiver_email") or "").lower() == email_lower:
+                return req
+            # Match forwarded_to (reviewer emails from admin forwarding)
+            forwarded = req.get("forwarded_to") or []
+            if any((e or "").lower() == email_lower for e in forwarded):
+                return req
 
     raise HTTPException(status_code=401, detail="Not authorized to access this request")
 
