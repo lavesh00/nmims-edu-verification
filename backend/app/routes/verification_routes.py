@@ -152,6 +152,10 @@ def _build_request_out(conn, req: dict) -> dict:
         "applicationStatus": req["application_status"],
         "status": req["status"],
         "rejectionReason": req.get("rejection_reason"),
+        "isResubmission": req.get("is_resubmission") or False,
+        "resubmissionCount": req.get("resubmission_count") or 0,
+        "resubmissionReason": req.get("resubmission_reason"),
+        "previousRejectionReason": req.get("previous_rejection_reason"),
         "agencyId": str(req["agency_id"]) if req.get("agency_id") else None,
         "forwardedTo": req.get("forwarded_to"),
         "forwardedToAdminId": str(req["forwarded_to_admin_id"]) if req.get("forwarded_to_admin_id") else None,
@@ -756,6 +760,7 @@ def resubmit_rejected_request(
     year_of_passing: Optional[str] = Form(None),
     cgpa: Optional[str] = Form(None),
     contact_number: Optional[str] = Form(None),
+    resubmission_reason: Optional[str] = Form(None),
     degree_certificate: Optional[UploadFile] = File(None),
     marksheet: Optional[UploadFile] = File(None),
     conn=Depends(get_db),
@@ -801,13 +806,24 @@ def resubmit_rejected_request(
             updates.append(f"{col} = %s")
             values.append(val)
 
-    # Always reset status back to pending payment approval (payment already done)
+    # Preserve old rejection reason and set resubmission metadata
+    old_rejection = req.get("rejection_reason") or ""
+    current_count = req.get("resubmission_count") or 0
+
     updates.append("status = %s")
     values.append("PAYMENT_APPROVED")
     updates.append("application_status = %s")
     values.append("Payment Approved")
+    updates.append("previous_rejection_reason = %s")
+    values.append(old_rejection)
     updates.append("rejection_reason = %s")
     values.append(None)
+    updates.append("is_resubmission = %s")
+    values.append(True)
+    updates.append("resubmission_count = %s")
+    values.append(current_count + 1)
+    updates.append("resubmission_reason = %s")
+    values.append(resubmission_reason)
     updates.append("updated_at = %s")
     values.append(now)
 

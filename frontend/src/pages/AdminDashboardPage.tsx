@@ -417,8 +417,21 @@ const AdminDashboardPage = () => {
                         <td>{req.programmeName || "-"}</td>
                         <td>{req.yearOfPassing || "-"}</td>
                         <td>Rs. {req.amountPayable ?? 0}/-</td>
-                        <td><StatusBadge status={req.status} /></td>
-                        <td className="max-w-[200px] text-xs text-gray-600">{req.status === "REJECTED" && req.rejectionReason ? req.rejectionReason : "-"}</td>
+                        <td>
+                          <div className="flex items-center gap-1.5">
+                            <StatusBadge status={req.status} />
+                            {req.isResubmission && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-orange-100 text-orange-700 border border-orange-300 whitespace-nowrap">
+                                Resubmitted{req.resubmissionCount > 1 ? ` (${req.resubmissionCount}x)` : ""}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="max-w-[200px] text-xs text-gray-600">
+                          {req.isResubmission && req.resubmissionReason
+                            ? <><span className="font-semibold text-orange-600">Resubmission:</span> {req.resubmissionReason}</>
+                            : req.status === "REJECTED" && req.rejectionReason ? req.rejectionReason : "-"}
+                        </td>
                         <td>
                           <button onClick={() => navigate(`/admin/verification/${req.id}`)} className="btn-primary btn-sm">View/Process</button>
                         </td>

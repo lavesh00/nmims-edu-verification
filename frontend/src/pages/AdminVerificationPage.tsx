@@ -176,7 +176,31 @@ const AdminVerificationPage = () => {
       />
 
       <main className="flex-1 max-w-4xl mx-auto w-full px-6 py-8">
-        <h1 className="text-xl font-bold mb-8">Document Approval</h1>
+        <h1 className="text-xl font-bold mb-4">Document Approval</h1>
+
+        {/* Resubmission Banner */}
+        {request.isResubmission && (
+          <div className="mb-6 rounded-lg border border-orange-300 bg-orange-50 p-4">
+            <div className="flex items-center gap-2 mb-2">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-orange-200 text-orange-800 border border-orange-400">
+                RESUBMITTED{request.resubmissionCount > 1 ? ` (${request.resubmissionCount}x)` : ""}
+              </span>
+              <span className="text-sm font-medium text-orange-800">This application was previously rejected and has been resubmitted.</span>
+            </div>
+            {request.previousRejectionReason && (
+              <div className="mt-2 text-sm">
+                <span className="font-semibold text-red-700">Previous Rejection Reason:</span>
+                <span className="text-gray-700 ml-1">{request.previousRejectionReason}</span>
+              </div>
+            )}
+            {request.resubmissionReason && (
+              <div className="mt-1 text-sm">
+                <span className="font-semibold text-orange-700">Applicant's Resubmission Note:</span>
+                <span className="text-gray-700 ml-1">{request.resubmissionReason}</span>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Document Request Details Table */}
         <div className="table-wrapper mb-8">

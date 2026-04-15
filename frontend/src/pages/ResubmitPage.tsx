@@ -37,6 +37,7 @@ const ResubmitPage = () => {
   const [yearOfPassing, setYearOfPassing] = useState("");
   const [cgpa, setCgpa] = useState("");
   const [contactNumber, setContactNumber] = useState("");
+  const [resubmissionReason, setResubmissionReason] = useState("");
   const [degreeCertificateFile, setDegreeCertificateFile] = useState<File | null>(null);
   const [marksheetFile, setMarksheetFile] = useState<File | null>(null);
 
@@ -170,6 +171,9 @@ const ResubmitPage = () => {
       formData.append("year_of_passing", yearOfPassing);
       formData.append("cgpa", cgpa);
       formData.append("contact_number", contactNumber);
+      if (resubmissionReason.trim()) {
+        formData.append("resubmission_reason", resubmissionReason.trim());
+      }
       if (degreeCertificateFile) {
         if (!validatePdfFile(degreeCertificateFile, "Degree Certificate")) { setSubmitting(false); return; }
         formData.append("degree_certificate", degreeCertificateFile);
@@ -230,6 +234,19 @@ const ResubmitPage = () => {
             <p className="text-sm">{request.rejectionReason}</p>
           </div>
         )}
+
+        {/* Resubmission reason */}
+        <div className="mb-6">
+          <label className="form-label">Reason for Resubmission<span className="text-red-500">*</span></label>
+          <textarea
+            value={resubmissionReason}
+            onChange={(e) => setResubmissionReason(e.target.value)}
+            placeholder="Briefly explain what was corrected or updated in this resubmission..."
+            className="form-textarea"
+            rows={3}
+          />
+          <p className="text-xs text-muted-foreground mt-1">This helps the admin understand what changes were made.</p>
+        </div>
 
         <div className="space-y-6">
           {/* Row 1 */}

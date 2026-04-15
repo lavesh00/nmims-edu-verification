@@ -37,9 +37,18 @@ def run_schema(conn):
 
 
 def run_migrations(conn):
-    """No-op -- all columns/tables are now defined in schema.sql.
-    Kept for backward compatibility with the main() call sequence."""
-    print("[OK] No migrations needed (schema.sql is up-to-date).")
+    """Add columns that may be missing from older databases."""
+    migrations = [
+        ("verification_requests", "is_resubmission", "ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS is_resubmission BOOLEAN NOT NULL DEFAULT FALSE"),
+        ("verification_requests", "resubmission_count", "ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS resubmission_count INTEGER NOT NULL DEFAULT 0"),
+        ("verification_requests", "resubmission_reason", "ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS resubmission_reason TEXT"),
+        ("verification_requests", "previous_rejection_reason", "ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS previous_rejection_reason TEXT"),
+    ]
+    with conn.cursor() as cur:
+        for table, col, sql in migrations:
+            cur.execute(sql)
+    conn.commit()
+    print(f"[OK] Migrations applied ({len(migrations)} column checks).")
 
 
 def seed_master_data(conn):
