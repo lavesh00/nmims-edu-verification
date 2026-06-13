@@ -84,9 +84,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           phone: res.phone,
           role: res.role,
         });
-      } catch {
-        localStorage.removeItem("authToken");
-        setToken(null);
+      } catch (err: any) {
+        // Only clear the token if the server explicitly rejected it (401).
+        // Network errors (Render cold-start, timeout, etc.) should NOT log the user out.
+        const status = err?.response?.status ?? err?.status;
+        if (status === 401) {
+          localStorage.removeItem("authToken");
+          setToken(null);
+        }
       }
       setIsLoading(false);
     };
