@@ -88,8 +88,7 @@ const AdminDashboardPage = () => {
       if (params.name) cleanParams.name = params.name;
       if (params.status) cleanParams.status = params.status;
       const res = await adminApi.getVerificationRequests(Object.keys(cleanParams).length > 0 ? cleanParams : undefined);
-      const paid = (res.requests || []).filter((r: any) => r.status !== "PENDING_PAYMENT");
-      setVerificationRequests(paid);
+      setVerificationRequests(res.requests || []);
     } catch (err: any) {
       toast({ title: "Error", description: err.message || "Failed to load", variant: "destructive" });
     } finally { setLoading(false); }

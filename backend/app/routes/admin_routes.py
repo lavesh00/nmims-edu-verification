@@ -65,7 +65,7 @@ def get_all_requests(
     conn=Depends(get_db),
 ):
     """Get all verification requests with filters and pagination."""
-    where_clauses = ["vr.status != 'PENDING_PAYMENT'"]
+    where_clauses = ["vr.status NOT IN ('PENDING_PAYMENT', 'DRAFT')"]
     params = []
 
     if status:
