@@ -12,7 +12,7 @@ Flow:
 import json
 import logging
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, Request, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Query
 from pydantic import BaseModel
 from typing import Optional
 
@@ -445,7 +445,7 @@ def resolve_gq_payment(
 # ── GrayQuest Webhook ──────────────────────────────────────
 
 @router.post("/webhook")
-async def grayquest_webhook(request: Request, conn=Depends(get_db)):
+async def grayquest_webhook(request: Request, background_tasks: BackgroundTasks, conn=Depends(get_db)):
     """Receive real-time payment updates from GrayQuest.
     Security: IP whitelist. Idempotent: duplicate events logged but not re-processed.
     """
@@ -531,7 +531,28 @@ async def grayquest_webhook(request: Request, conn=Depends(get_db)):
         )
         conn.commit()
         _generate_invoice_number(conn, str(payment["id"]))
-        _send_tracking_email_if_success(verification_id, float(payment["amount"]), conn)
+
+        # Pre-fetch email data while conn is still valid, then schedule
+        # email delivery as a background task so the webhook responds to
+        # GrayQuest immediately without blocking on SMTP.
+        try:
+            email_req = execute_query(
+                conn,
+                "SELECT first_name, last_name, receiver_email, tracking_number FROM verification_requests WHERE id = %s",
+                (verification_id,),
+                fetch_one=True,
+            )
+            if email_req and email_req.get("receiver_email") and email_req.get("tracking_number"):
+                background_tasks.add_task(
+                    send_tracking_email,
+                    to_email=email_req["receiver_email"],
+                    student_name=f"{email_req['first_name']} {email_req['last_name']}".strip(),
+                    tracking_number=email_req["tracking_number"],
+                    amount_paid=float(payment["amount"]),
+                    request_id=verification_id,
+                )
+        except Exception as e:
+            logger.warning("Could not schedule tracking email for %s: %s", verification_id, e)
 
     elif event == "dt.payment.failed":
         execute_query(
