@@ -725,7 +725,15 @@ def forward_for_review(
             if target_admin and target_admin.get("email"):
                 email_list = [target_admin["email"]]
         except ValueError:
-            pass
+            # Not a UUID — try to resolve email to an admin ID
+            target_admin = execute_query(
+                conn,
+                "SELECT id FROM admin_users WHERE LOWER(email) = LOWER(%s) AND is_active = TRUE",
+                (email_list[0],),
+                fetch_one=True,
+            )
+            if target_admin:
+                admin_id_to_forward = str(target_admin["id"])
 
     execute_query(
         conn,

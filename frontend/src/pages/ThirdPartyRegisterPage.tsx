@@ -269,18 +269,19 @@ const ThirdPartyRegisterPage = () => {
           <h3 className="font-semibold mb-4 text-base">Identity Proof</h3>
           <div className="grid md:grid-cols-2 gap-4 mb-6">
             <div className="md:col-span-2">
-              <label className="form-label">Upload ID Proof *</label>
+              <label className="form-label">Upload ID Proof <span className="text-red-500">*</span></label>
               <input
                 type="file"
                 className="form-input"
                 accept=".pdf,.jpg,.jpeg,.png"
+                required
                 onChange={(e) => {
                   const file = e.target.files?.[0] || null;
                   setFormData(prev => ({ ...prev, idProof: file }));
                 }}
               />
               <p className="text-xs text-muted-foreground mt-1">
-                Accepted formats: PDF, JPG, JPEG, PNG
+                Accepted formats: PDF, JPG, JPEG, PNG. This document is mandatory.
               </p>
             </div>
           </div>

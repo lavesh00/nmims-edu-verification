@@ -142,10 +142,10 @@ def agency_register(
     pan_number: Optional[str] = Form(None),
     contact_designation: Optional[str] = Form(None),
     contact_alternate_phone: Optional[str] = Form(None),
-    id_proof: Optional[UploadFile] = File(None),
+    id_proof: UploadFile = File(...),
     conn=Depends(get_db),
 ):
-    """Register a new third-party agency with optional ID proof upload."""
+    """Register a new third-party agency. ID proof upload is mandatory."""
     existing = execute_query(conn, "SELECT id FROM agencies WHERE contact_email = %s", (contact_email,), fetch_one=True)
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
@@ -172,26 +172,25 @@ def agency_register(
         fetch_one=True,
     )
 
-    # Save ID proof if provided
-    if id_proof and id_proof.filename:
-        import os, uuid as _uuid
-        from app.config import UPLOAD_DIR
-        ext = os.path.splitext(id_proof.filename or "file")[1]
-        stored_name = f"{_uuid.uuid4().hex}{ext}"
-        doc_dir = os.path.join(UPLOAD_DIR, "id_proofs")
-        os.makedirs(doc_dir, exist_ok=True)
-        file_path = os.path.join(doc_dir, stored_name)
-        contents = id_proof.file.read()
-        with open(file_path, "wb") as f:
-            f.write(contents)
-        execute_query(
-            conn,
-            """INSERT INTO attachments (agency_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type)
-               VALUES (%s, 'id_proof', %s, %s, %s, %s, %s, 'agency')""",
-            (str(agency["id"]), id_proof.filename, stored_name,
-             id_proof.content_type or "application/octet-stream",
-             len(contents), f"id_proofs/{stored_name}"),
-        )
+    # Save ID proof (required)
+    import os, uuid as _uuid
+    from app.config import UPLOAD_DIR
+    ext = os.path.splitext(id_proof.filename or "file")[1]
+    stored_name = f"{_uuid.uuid4().hex}{ext}"
+    doc_dir = os.path.join(UPLOAD_DIR, "id_proofs")
+    os.makedirs(doc_dir, exist_ok=True)
+    file_path = os.path.join(doc_dir, stored_name)
+    contents = id_proof.file.read()
+    with open(file_path, "wb") as f:
+        f.write(contents)
+    execute_query(
+        conn,
+        """INSERT INTO attachments (agency_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type)
+           VALUES (%s, 'id_proof', %s, %s, %s, %s, %s, 'agency')""",
+        (str(agency["id"]), id_proof.filename, stored_name,
+         id_proof.content_type or "application/octet-stream",
+         len(contents), f"id_proofs/{stored_name}"),
+    )
 
     conn.commit()
 

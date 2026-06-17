@@ -23,7 +23,7 @@ const AdminDashboardPage = () => {
   const [activeTab, setActiveTab] = useState<TabType>("dashboard");
 
   // Dashboard filters
-  const [filters, setFilters] = useState({ from_date: "", to_date: "", school_id: "", sap_no: "", name: "" });
+  const [filters, setFilters] = useState({ from_date: "", to_date: "", school_id: "", sap_no: "", name: "", status: "" });
   const [filterSchools, setFilterSchools] = useState<any[]>([]);
 
   // Agency management
@@ -86,6 +86,7 @@ const AdminDashboardPage = () => {
       if (params.school_id) cleanParams.school_id = Number(params.school_id);
       if (params.sap_no) cleanParams.sap_no = params.sap_no;
       if (params.name) cleanParams.name = params.name;
+      if (params.status) cleanParams.status = params.status;
       const res = await adminApi.getVerificationRequests(Object.keys(cleanParams).length > 0 ? cleanParams : undefined);
       const paid = (res.requests || []).filter((r: any) => r.status !== "PENDING_PAYMENT");
       setVerificationRequests(paid);
@@ -350,7 +351,7 @@ const AdminDashboardPage = () => {
             {/* Filters */}
             <div className="form-section mb-6">
               <h3 className="font-semibold mb-4">Filters</h3>
-              <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4">
                 <div>
                   <label className="form-label">From Date</label>
                   <input type="date" value={filters.from_date} onChange={(e) => setFilters({ ...filters, from_date: e.target.value })} className="form-input" />
@@ -376,10 +377,20 @@ const AdminDashboardPage = () => {
                   <label className="form-label">Name</label>
                   <input type="text" value={filters.name} onChange={(e) => setFilters({ ...filters, name: e.target.value })} className="form-input" placeholder="Student Name" />
                 </div>
+                <div>
+                  <label className="form-label">Status</label>
+                  <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })} className="form-select">
+                    <option value="">All Statuses</option>
+                    <option value="PAYMENT_APPROVED">In Review</option>
+                    <option value="IN_PROCESS">In Process</option>
+                    <option value="COMPLETED">Completed</option>
+                    <option value="REJECTED">Rejected</option>
+                  </select>
+                </div>
               </div>
               <div className="mt-4 flex gap-2">
                 <button onClick={handleApplyFilters} className="btn-primary">Apply Filters</button>
-                <button onClick={() => { setFilters({ from_date: "", to_date: "", school_id: "", sap_no: "", name: "" }); fetchVerificationRequests(); }} className="btn-secondary">Reset</button>
+                <button onClick={() => { setFilters({ from_date: "", to_date: "", school_id: "", sap_no: "", name: "", status: "" }); fetchVerificationRequests(); }} className="btn-secondary">Reset</button>
               </div>
             </div>
 
@@ -458,7 +469,7 @@ const AdminDashboardPage = () => {
                   <thead>
                     <tr>
                       <th>SR.</th>
-                      <th>Date</th>
+                      <th>Forwarded On</th>
                       <th>Name</th>
                       <th>SAP No.</th>
                       <th>School</th>
@@ -471,7 +482,7 @@ const AdminDashboardPage = () => {
                     {forwardedRequests.map((req, i) => (
                       <tr key={req.id}>
                         <td>{i + 1}</td>
-                        <td>{formatDate(req.createdAt)}</td>
+                        <td>{formatDate(req.forwardedDate || req.createdAt)}</td>
                         <td className="font-medium">{req.firstName} {req.lastName}</td>
                         <td>{req.studentNumber}</td>
                         <td>{req.schoolName || "-"}</td>

@@ -198,7 +198,7 @@ const VerifyDocumentPage = () => {
               <label className="form-label">Semester</label>
               <select value={semester} onChange={(e) => setSemester(e.target.value)} className="form-input">
                 <option value="">Select Semester</option>
-                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((s) => (
+                {Array.from({ length: 15 }, (_, i) => i + 1).map((s) => (
                   <option key={s} value={String(s)}>Semester {s}</option>
                 ))}
               </select>
@@ -211,8 +211,8 @@ const VerifyDocumentPage = () => {
               </select>
             </div>
             <div>
-              <label className="form-label">CGPA</label>
-              <input type="text" placeholder="CGPA" value={cgpa} onChange={(e) => setCgpa(e.target.value)} className="form-input" />
+              <label className="form-label">CGPA / Percentage as per Marksheet</label>
+              <input type="text" placeholder="e.g. 8.5 or 75%" value={cgpa} onChange={(e) => setCgpa(e.target.value)} className="form-input" />
             </div>
           </div>
 
@@ -235,7 +235,7 @@ const VerifyDocumentPage = () => {
                 </label>
                 <label className="flex items-center cursor-pointer">
                   <input type="radio" name="requestType" value="Urgent" checked={requestType === "Urgent"} onChange={() => setRequestType("Urgent")} className="mr-2" />
-                  <span className="text-sm">Urgent</span>
+                  <span className="text-sm">Urgent <span className="text-muted-foreground">(with extra charges)</span></span>
                 </label>
               </div>
             </div>

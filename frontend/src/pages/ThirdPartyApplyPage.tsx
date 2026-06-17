@@ -432,9 +432,10 @@ const ThirdPartyApplyPage = () => {
                 </div>
 
                 <div>
-                  <label className="form-label">CGPA</label>
+                  <label className="form-label">CGPA / Percentage as per Marksheet</label>
                   <input
                     className="form-input"
+                    placeholder="e.g. 8.5 or 75%"
                     value={formData.cgpa}
                     onChange={(e) =>
                       handleChange("cgpa", e.target.value)
@@ -460,7 +461,7 @@ const ThirdPartyApplyPage = () => {
                     onChange={(e) => handleChange("semester", e.target.value)}
                   >
                     <option value="">Select Semester</option>
-                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((s) => (
+                    {Array.from({ length: 15 }, (_, i) => i + 1).map((s) => (
                       <option key={s} value={String(s)}>Semester {s}</option>
                     ))}
                   </select>
@@ -544,7 +545,7 @@ const ThirdPartyApplyPage = () => {
                     checked={feeType === "urgent"}
                     onChange={() => setFeeType("urgent")}
                   />
-                  <span>Urgent</span>
+                  <span>Urgent <span className="text-muted-foreground text-sm">(with extra charges)</span></span>
                 </label>
               </div>
 
