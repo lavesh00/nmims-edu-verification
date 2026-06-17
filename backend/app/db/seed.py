@@ -36,20 +36,6 @@ def run_schema(conn):
     print("[OK] Schema created.")
 
 
-def run_migrations(conn):
-    """Add columns that may be missing from older databases."""
-    migrations = [
-        ("verification_requests", "is_resubmission", "ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS is_resubmission BOOLEAN NOT NULL DEFAULT FALSE"),
-        ("verification_requests", "resubmission_count", "ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS resubmission_count INTEGER NOT NULL DEFAULT 0"),
-        ("verification_requests", "resubmission_reason", "ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS resubmission_reason TEXT"),
-        ("verification_requests", "previous_rejection_reason", "ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS previous_rejection_reason TEXT"),
-    ]
-    with conn.cursor() as cur:
-        for table, col, sql in migrations:
-            cur.execute(sql)
-    conn.commit()
-    print(f"[OK] Migrations applied ({len(migrations)} column checks).")
-
 
 def seed_master_data(conn):
     """Seed schools, campuses, school_campuses, and programmes from NMIMS official data."""
@@ -708,8 +694,6 @@ def main():
     try:
         print("Creating schema...")
         run_schema(conn)
-        print("Running migrations...")
-        run_migrations(conn)
         print("Seeding master data...")
         seed_master_data(conn)
         print("Seeding admin user...")
