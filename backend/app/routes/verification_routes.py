@@ -167,6 +167,10 @@ def _build_request_out(conn, req: dict) -> dict:
         "approvedDocument": approved_doc,
         "approvedDocuments": approved_docs,
         "rejectionDocument": rejection_doc,
+        "reviewerComment": req.get("reviewer_comment"),
+        "reviewerCommentBy": req.get("reviewer_comment_by"),
+        "reviewerCommentDate": str(req["reviewer_comment_date"]) if req.get("reviewer_comment_date") else None,
+        "draftName": req.get("draft_name"),
     }
 
 
@@ -395,12 +399,193 @@ def get_my_requests(current_user=Depends(get_current_user_or_agency), conn=Depen
     else:
         rows = execute_query(
             conn,
-            "SELECT * FROM verification_requests WHERE agency_id = %s AND status != 'PENDING_PAYMENT' ORDER BY created_at DESC",
+            "SELECT * FROM verification_requests WHERE agency_id = %s AND status NOT IN ('PENDING_PAYMENT', 'DRAFT') ORDER BY created_at DESC",
             (current_user["id"],),
             fetch_all=True,
         )
 
     return {"requests": [_build_request_out(conn, r) for r in (rows or [])]}
+
+
+@router.post("/draft")
+def save_draft(
+    first_name: Optional[str] = Form(None),
+    last_name: Optional[str] = Form(None),
+    student_number: Optional[str] = Form(None),
+    school_id: Optional[int] = Form(None),
+    campus_id: Optional[int] = Form(None),
+    programme_id: Optional[int] = Form(None),
+    stream: Optional[str] = Form(None),
+    semester: Optional[str] = Form(None),
+    year_of_passing: Optional[str] = Form(None),
+    cgpa: Optional[str] = Form(None),
+    contact_number: Optional[str] = Form(None),
+    receiver_email: Optional[str] = Form(None),
+    request_type: str = Form("Regular"),
+    draft_name: Optional[str] = Form(None),
+    degree_certificate: Optional[UploadFile] = File(None),
+    marksheet: Optional[UploadFile] = File(None),
+    current_user=Depends(get_current_user_or_agency),
+    conn=Depends(get_db),
+):
+    """Save a new draft verification request (agency only)."""
+    from fastapi import HTTPException as _HTTPException
+    if current_user["type"] != "agency":
+        raise _HTTPException(status_code=403, detail="Only agencies can save drafts")
+
+    agency_id = str(current_user["id"])
+    tracking_number = _generate_tracking_number()
+
+    base_amount = gst_amount = amount_payable = 0.0
+    if year_of_passing:
+        try:
+            fee = calculate_fee(conn, year_of_passing, request_type)
+            base_amount, gst_amount, amount_payable = fee["base_amount"], fee["gst_amount"], fee["amount_payable"]
+        except Exception:
+            pass
+
+    req = execute_query(
+        conn,
+        """INSERT INTO verification_requests (
+               tracking_number, requester_type, user_id, agency_id,
+               first_name, last_name, student_number,
+               school_id, campus_id, programme_id,
+               stream, semester, year_of_passing, cgpa,
+               contact_number, receiver_email,
+               request_type, base_amount, gst_amount, amount_payable,
+               application_status, status, draft_name
+           ) VALUES (%s,'third_party',NULL,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'Draft','DRAFT',%s)
+           RETURNING *""",
+        (tracking_number, agency_id,
+         first_name or "", last_name or "", student_number or "",
+         school_id, campus_id, programme_id,
+         stream, semester, year_of_passing, cgpa,
+         contact_number, receiver_email,
+         request_type, base_amount, gst_amount, amount_payable, draft_name),
+        fetch_one=True,
+    )
+    req_id = str(req["id"])
+
+    if degree_certificate and degree_certificate.filename:
+        meta = _save_file(degree_certificate, "degree_certificates")
+        execute_query(conn, """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)
+           VALUES (%s,'degree_certificate',%s,%s,%s,%s,%s,'agency',%s)""",
+            (req_id, meta["original_name"], meta["stored_name"], meta["mime_type"], meta["file_size"], meta["file_path"], agency_id))
+
+    if marksheet and marksheet.filename:
+        meta = _save_file(marksheet, "marksheets")
+        execute_query(conn, """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)
+           VALUES (%s,'marksheet',%s,%s,%s,%s,%s,'agency',%s)""",
+            (req_id, meta["original_name"], meta["stored_name"], meta["mime_type"], meta["file_size"], meta["file_path"], agency_id))
+
+    conn.commit()
+    req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (req_id,), fetch_one=True)
+    return _build_request_out(conn, req)
+
+
+@router.get("/drafts")
+def get_drafts(current_user=Depends(get_current_user_or_agency), conn=Depends(get_db)):
+    """Get all draft verification requests for the current agency."""
+    from fastapi import HTTPException as _HTTPException
+    if current_user["type"] != "agency":
+        raise _HTTPException(status_code=403, detail="Only agencies can access drafts")
+    rows = execute_query(
+        conn,
+        "SELECT * FROM verification_requests WHERE agency_id = %s AND status = 'DRAFT' ORDER BY updated_at DESC",
+        (current_user["id"],),
+        fetch_all=True,
+    )
+    return {"drafts": [_build_request_out(conn, r) for r in (rows or [])]}
+
+
+@router.patch("/{request_id}/draft")
+def update_draft(
+    request_id: str,
+    first_name: Optional[str] = Form(None),
+    last_name: Optional[str] = Form(None),
+    student_number: Optional[str] = Form(None),
+    school_id: Optional[int] = Form(None),
+    campus_id: Optional[int] = Form(None),
+    programme_id: Optional[int] = Form(None),
+    stream: Optional[str] = Form(None),
+    semester: Optional[str] = Form(None),
+    year_of_passing: Optional[str] = Form(None),
+    cgpa: Optional[str] = Form(None),
+    contact_number: Optional[str] = Form(None),
+    receiver_email: Optional[str] = Form(None),
+    request_type: str = Form("Regular"),
+    draft_name: Optional[str] = Form(None),
+    degree_certificate: Optional[UploadFile] = File(None),
+    marksheet: Optional[UploadFile] = File(None),
+    current_user=Depends(get_current_user_or_agency),
+    conn=Depends(get_db),
+):
+    """Update an existing draft."""
+    from fastapi import HTTPException as _HTTPException
+    if current_user["type"] != "agency":
+        raise _HTTPException(status_code=403, detail="Only agencies can update drafts")
+
+    existing = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s AND agency_id = %s AND status = 'DRAFT'",
+        (request_id, str(current_user["id"])), fetch_one=True)
+    if not existing:
+        raise _HTTPException(status_code=404, detail="Draft not found")
+
+    now = datetime.now(timezone.utc)
+    base_amount = gst_amount = amount_payable = float(existing.get("base_amount") or 0)
+    if year_of_passing:
+        try:
+            fee = calculate_fee(conn, year_of_passing, request_type)
+            base_amount, gst_amount, amount_payable = fee["base_amount"], fee["gst_amount"], fee["amount_payable"]
+        except Exception:
+            pass
+
+    execute_query(conn, """
+        UPDATE verification_requests SET
+            first_name=%s, last_name=%s, student_number=%s,
+            school_id=%s, campus_id=%s, programme_id=%s,
+            stream=%s, semester=%s, year_of_passing=%s, cgpa=%s,
+            contact_number=%s, receiver_email=%s,
+            request_type=%s, base_amount=%s, gst_amount=%s, amount_payable=%s,
+            draft_name=%s, updated_at=%s
+        WHERE id=%s""",
+        (first_name or "", last_name or "", student_number or "",
+         school_id, campus_id, programme_id,
+         stream, semester, year_of_passing, cgpa,
+         contact_number, receiver_email,
+         request_type, base_amount, gst_amount, amount_payable,
+         draft_name, now, request_id))
+
+    agency_id = str(current_user["id"])
+    if degree_certificate and degree_certificate.filename:
+        meta = _save_file(degree_certificate, "degree_certificates")
+        execute_query(conn, """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)
+           VALUES (%s,'degree_certificate',%s,%s,%s,%s,%s,'agency',%s)""",
+            (request_id, meta["original_name"], meta["stored_name"], meta["mime_type"], meta["file_size"], meta["file_path"], agency_id))
+
+    if marksheet and marksheet.filename:
+        meta = _save_file(marksheet, "marksheets")
+        execute_query(conn, """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)
+           VALUES (%s,'marksheet',%s,%s,%s,%s,%s,'agency',%s)""",
+            (request_id, meta["original_name"], meta["stored_name"], meta["mime_type"], meta["file_size"], meta["file_path"], agency_id))
+
+    conn.commit()
+    req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
+    return _build_request_out(conn, req)
+
+
+@router.delete("/{request_id}/draft")
+def delete_draft(request_id: str, current_user=Depends(get_current_user_or_agency), conn=Depends(get_db)):
+    """Delete a draft verification request."""
+    from fastapi import HTTPException as _HTTPException
+    if current_user["type"] != "agency":
+        raise _HTTPException(status_code=403, detail="Only agencies can delete drafts")
+    existing = execute_query(conn, "SELECT id FROM verification_requests WHERE id = %s AND agency_id = %s AND status = 'DRAFT'",
+        (request_id, str(current_user["id"])), fetch_one=True)
+    if not existing:
+        raise _HTTPException(status_code=404, detail="Draft not found")
+    execute_query(conn, "DELETE FROM verification_requests WHERE id = %s", (request_id,))
+    conn.commit()
+    return {"message": "Draft deleted successfully"}
 
 
 @router.get("/{request_id}")

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "@/hooks/use-toast";
 import { useAuth } from "@/context/AuthContext";
 import { masterApi } from "@/api/master";
@@ -13,14 +13,17 @@ const years = Array.from({ length: 30 }, (_, i) => new Date().getFullYear() - i)
 
 const ThirdPartyApplyPage = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { logout } = useAuth();
 
   const [recordType, setRecordType] = useState<"new" | "old" | null>(null);
   const [feeType, setFeeType] = useState<"regular" | "urgent">("regular");
   const [submitting, setSubmitting] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [createdRequestId, setCreatedRequestId] = useState<string | null>(null);
   const [draftRestored, setDraftRestored] = useState(false);
+  const [draftId, setDraftId] = useState<string | null>(null);
 
   // Master data
   const [schools, setSchools] = useState<School[]>([]);
@@ -240,33 +243,86 @@ const ThirdPartyApplyPage = () => {
     }
   };
 
-  const handleSaveDraft = () => {
-    const draft = { formData, recordType, feeType };
-    localStorage.setItem("thirdPartyDraft", JSON.stringify(draft));
-    toast({ title: "Draft Saved", description: "Your information has been saved. You can continue later." });
+  const handleSaveDraft = async () => {
+    setSavingDraft(true);
+    try {
+      const fd = new FormData();
+      fd.append("first_name", formData.firstName);
+      fd.append("last_name", formData.lastName);
+      fd.append("student_number", formData.studentNumber);
+      if (formData.schoolId) fd.append("school_id", formData.schoolId);
+      if (formData.campusId) fd.append("campus_id", formData.campusId);
+      if (formData.programmeId) fd.append("programme_id", formData.programmeId);
+      if (formData.yearOfPassing) fd.append("year_of_passing", formData.yearOfPassing);
+      if (formData.cgpa) fd.append("cgpa", formData.cgpa);
+      if (formData.stream) fd.append("stream", formData.stream);
+      if (formData.semester) fd.append("semester", formData.semester);
+      if (formData.contactNumber) fd.append("contact_number", formData.contactNumber);
+      if (formData.receiverEmail) fd.append("receiver_email", formData.receiverEmail);
+      fd.append("request_type", feeType === "urgent" ? "Urgent" : "Regular");
+      if (degreeCertFile) fd.append("degree_certificate", degreeCertFile);
+      if (marksheetFile) fd.append("marksheet", marksheetFile);
+
+      let res: any;
+      if (draftId) {
+        res = await verificationApi.updateDraft(draftId, fd);
+        toast({ title: "Draft Updated", description: "Your changes have been saved." });
+      } else {
+        res = await verificationApi.saveDraft(fd);
+        setDraftId(res.id);
+        localStorage.removeItem("thirdPartyDraft");
+        toast({ title: "Draft Saved", description: "Draft saved. You can resume it from your dashboard." });
+      }
+    } catch (err: any) {
+      toast({ title: "Save Failed", description: err.message || "Could not save draft", variant: "destructive" });
+    } finally {
+      setSavingDraft(false);
+    }
   };
 
-  // Restore draft on mount FIRST (must complete before auto-save kicks in)
+  // Load draft from URL param ?draft=<id>
   useEffect(() => {
-    const saved = localStorage.getItem("thirdPartyDraft");
-    if (saved) {
-      try {
-        const draft = JSON.parse(saved);
-        if (draft.formData) setFormData(draft.formData);
-        if (draft.recordType) setRecordType(draft.recordType);
-        if (draft.feeType) setFeeType(draft.feeType);
-      } catch { /* ignore parse errors */ }
+    const urlDraftId = searchParams.get("draft");
+    if (urlDraftId) {
+      verificationApi.getById(urlDraftId).then((res: any) => {
+        const d = res.request || res;
+        setDraftId(urlDraftId);
+        setFormData({
+          firstName: d.firstName || "",
+          lastName: d.lastName || "",
+          studentNumber: d.studentNumber || "",
+          schoolId: d.schoolId ? String(d.schoolId) : "",
+          campusId: d.campusId ? String(d.campusId) : "",
+          programmeId: d.programmeId ? String(d.programmeId) : "",
+          yearOfPassing: d.yearOfPassing || "",
+          cgpa: d.cgpa || "",
+          stream: d.stream || "",
+          semester: d.semester || "",
+          contactNumber: d.contactNumber || "",
+          receiverEmail: d.receiverEmail || "",
+        });
+        if (d.yearOfPassing) {
+          setRecordType(Number(d.yearOfPassing) < 2014 ? "old" : "new");
+        }
+        if (d.requestType) {
+          setFeeType(d.requestType === "Urgent" ? "urgent" : "regular");
+        }
+        setDraftRestored(true);
+      }).catch(() => setDraftRestored(true));
+    } else {
+      // Fall back to localStorage draft for non-draft-URL visits
+      const saved = localStorage.getItem("thirdPartyDraft");
+      if (saved) {
+        try {
+          const draft = JSON.parse(saved);
+          if (draft.formData) setFormData(draft.formData);
+          if (draft.recordType) setRecordType(draft.recordType);
+          if (draft.feeType) setFeeType(draft.feeType);
+        } catch { /* ignore */ }
+      }
+      setDraftRestored(true);
     }
-    setDraftRestored(true);
   }, []);
-
-  // Auto-save to localStorage on form changes — only AFTER restore has completed,
-  // otherwise we'd overwrite the saved draft with the empty initial state.
-  useEffect(() => {
-    if (!draftRestored) return;
-    const draft = { formData, recordType, feeType };
-    localStorage.setItem("thirdPartyDraft", JSON.stringify(draft));
-  }, [draftRestored, formData, recordType, feeType]);
 
   const handleLogout = () => {
     logout();
@@ -579,9 +635,9 @@ const ThirdPartyApplyPage = () => {
               <button
                 onClick={handleSaveDraft}
                 className="btn-secondary"
-                disabled={submitting}
+                disabled={submitting || savingDraft}
               >
-                Save Draft
+                {savingDraft ? "Saving..." : draftId ? "Update Draft" : "Save as Draft"}
               </button>
 
               <button

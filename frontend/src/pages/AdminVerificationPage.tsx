@@ -6,6 +6,7 @@ import { verificationApi } from "@/api/verificationRequests";
 import { useAuth } from "@/context/AuthContext";
 import PortalHeader from "@/components/PortalHeader";
 import PortalFooter from "@/components/PortalFooter";
+import { formatDate as sharedFormatDate } from "@/lib/statusUtils";
 
 const AdminVerificationPage = () => {
   const navigate = useNavigate();
@@ -19,6 +20,9 @@ const AdminVerificationPage = () => {
   const [forwardEmail, setForwardEmail] = useState<string>("");
   const [rejectionReason, setRejectionReason] = useState<string>("");
   const [approvalFile, setApprovalFile] = useState<File | null>(null);
+  const [reviewerComment, setReviewerComment] = useState<string>("");
+  const [submittingComment, setSubmittingComment] = useState(false);
+  const { user } = useAuth();
 
   useEffect(() => {
     if (!id) return;
@@ -134,16 +138,24 @@ const AdminVerificationPage = () => {
 
   const formatDate = (dateStr: string | undefined) => {
     if (!dateStr) return "N/A";
+    return sharedFormatDate(dateStr);
+  };
+
+  const handleSubmitComment = async () => {
+    if (!reviewerComment.trim()) {
+      toast({ title: "Empty Comment", description: "Please enter a comment before submitting.", variant: "destructive" });
+      return;
+    }
+    setSubmittingComment(true);
     try {
-      return new Date(dateStr).toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-    } catch {
-      return dateStr;
+      await adminApi.submitReviewerComment(id!, reviewerComment.trim());
+      toast({ title: "Comment Submitted", description: "Your review comment has been saved." });
+      setReviewerComment("");
+      fetchRequest();
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message || "Failed to submit comment", variant: "destructive" });
+    } finally {
+      setSubmittingComment(false);
     }
   };
 
@@ -376,6 +388,49 @@ const AdminVerificationPage = () => {
           >
             View Marksheet
           </a>
+        )}
+
+        {/* Reviewer Comment Section — shown when request was forwarded */}
+        {request.forwardedToAdminId && (
+          <div className="mb-6">
+            {/* Existing comment — visible to everyone */}
+            {request.reviewerComment && (
+              <div className="form-section border-l-4 border-l-blue-500 bg-blue-50 mb-4">
+                <p className="font-semibold text-blue-800 mb-1">Reviewer Comment</p>
+                <p className="text-sm text-gray-800">{request.reviewerComment}</p>
+                <p className="text-xs text-muted-foreground mt-2">
+                  — {request.reviewerCommentBy || "Reviewer"}
+                  {request.reviewerCommentDate ? `, ${formatDate(request.reviewerCommentDate)}` : ""}
+                </p>
+              </div>
+            )}
+
+            {/* Input — only shown to the assigned reviewer */}
+            {user?.id === request.forwardedToAdminId && (
+              <div className="form-section border-l-4 border-l-primary">
+                <label className="form-label font-semibold">
+                  {request.reviewerComment ? "Update Your Review Comment:" : "Submit Review Comment:"}
+                </label>
+                <textarea
+                  value={reviewerComment}
+                  onChange={(e) => setReviewerComment(e.target.value)}
+                  placeholder="Enter your verification notes, observations, or findings..."
+                  className="form-textarea"
+                  rows={4}
+                />
+                <p className="text-xs text-muted-foreground mt-1">
+                  This comment will be visible to the admin who forwarded this request.
+                </p>
+                <button
+                  onClick={handleSubmitComment}
+                  disabled={submittingComment}
+                  className="btn-primary mt-3"
+                >
+                  {submittingComment ? "Submitting..." : "Submit Comment"}
+                </button>
+              </div>
+            )}
+          </div>
         )}
 
         {/* Status Info for Completed/Rejected */}

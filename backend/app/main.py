@@ -83,6 +83,13 @@ def _run_auto_migrations():
                         UPDATE fee_rules SET base_amount = 10000.00 WHERE request_type = 'Urgent' AND base_amount != 10000.00;
                     END $$;
                 """)
+                cur.execute("""
+                    ALTER TABLE verification_requests
+                    ADD COLUMN IF NOT EXISTS reviewer_comment TEXT,
+                    ADD COLUMN IF NOT EXISTS reviewer_comment_by TEXT,
+                    ADD COLUMN IF NOT EXISTS reviewer_comment_date TIMESTAMPTZ,
+                    ADD COLUMN IF NOT EXISTS draft_name TEXT;
+                """)
             conn.commit()
             logger.info("Auto-migrations completed successfully.")
         except Exception as e:

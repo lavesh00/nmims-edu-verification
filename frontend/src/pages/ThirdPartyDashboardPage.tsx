@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { Download, User, BarChart3, FileText } from "lucide-react";
+import { Download, User, BarChart3, FileText, FilePen } from "lucide-react";
 import {
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend,
   BarChart, Bar, XAxis, YAxis, CartesianGrid,
@@ -16,7 +16,7 @@ import { TableSkeleton } from "@/components/LoadingSkeleton";
 import EmptyState from "@/components/EmptyState";
 import { formatDate as sharedFormatDate } from "@/lib/statusUtils";
 
-type TabKey = "overview" | "applications" | "profile";
+type TabKey = "overview" | "applications" | "drafts" | "profile";
 
 const STATUS_COLORS: Record<string, string> = {
   COMPLETED: "#22c55e",
@@ -40,6 +40,8 @@ const ThirdPartyDashboardPage = () => {
   const [activeTab, setActiveTab] = useState<TabKey>("overview");
   const [profile, setProfile] = useState<any>(null);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [drafts, setDrafts] = useState<any[]>([]);
+  const [draftsLoading, setDraftsLoading] = useState(false);
 
   useEffect(() => {
     fetchApplications();
@@ -73,7 +75,30 @@ const ThirdPartyDashboardPage = () => {
 
   useEffect(() => {
     if (activeTab === "profile") fetchProfile();
+    if (activeTab === "drafts") fetchDrafts();
   }, [activeTab]);
+
+  const fetchDrafts = async () => {
+    setDraftsLoading(true);
+    try {
+      const res = await verificationApi.getDrafts();
+      setDrafts(res.drafts || []);
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message || "Failed to load drafts", variant: "destructive" });
+    } finally {
+      setDraftsLoading(false);
+    }
+  };
+
+  const handleDeleteDraft = async (id: string) => {
+    try {
+      await verificationApi.deleteDraft(id);
+      setDrafts(prev => prev.filter(d => d.id !== id));
+      toast({ title: "Draft Deleted" });
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message || "Failed to delete draft", variant: "destructive" });
+    }
+  };
 
   const handleLogout = () => {
     logout();
@@ -141,6 +166,7 @@ const ThirdPartyDashboardPage = () => {
   const tabs: { key: TabKey; label: string; icon: React.ReactNode }[] = [
     { key: "overview", label: "Overview", icon: <BarChart3 size={16} /> },
     { key: "applications", label: "Applications", icon: <FileText size={16} /> },
+    { key: "drafts", label: "Drafts", icon: <FilePen size={16} /> },
     { key: "profile", label: "Profile", icon: <User size={16} /> },
   ];
 
@@ -196,6 +222,16 @@ const ThirdPartyDashboardPage = () => {
             formatDate={formatDate}
             handleDownloadInvoice={handleDownloadInvoice}
             navigate={navigate}
+          />
+        )}
+
+        {activeTab === "drafts" && (
+          <DraftsTab
+            drafts={drafts}
+            loading={draftsLoading}
+            formatDate={formatDate}
+            navigate={navigate}
+            onDelete={handleDeleteDraft}
           />
         )}
 
@@ -344,6 +380,82 @@ const OverviewTab = ({ stats, pieData, monthlyData, loading, applications }: Ove
           </div>
         </div>
       )}
+    </div>
+  );
+};
+
+// ─── Drafts Tab ──────────────────────────────────────────────
+
+interface DraftsProps {
+  drafts: any[];
+  loading: boolean;
+  formatDate: (d: string) => string;
+  navigate: ReturnType<typeof useNavigate>;
+  onDelete: (id: string) => void;
+}
+
+const DraftsTab = ({ drafts, loading, formatDate, navigate, onDelete }: DraftsProps) => {
+  if (loading) return <TableSkeleton rows={3} cols={6} />;
+
+  if (drafts.length === 0) {
+    return (
+      <EmptyState
+        title="No saved drafts"
+        description="Save a draft while filling an application to continue it later."
+        actionLabel="Start New Application"
+        onAction={() => navigate("/third-party/apply")}
+      />
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">{drafts.length} saved draft{drafts.length !== 1 ? "s" : ""} — click Resume to continue filling</p>
+      <div className="form-section p-0 overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="portal-table">
+            <thead>
+              <tr>
+                <th>Student Name</th>
+                <th>Student Number</th>
+                <th>Programme</th>
+                <th>Year</th>
+                <th>Last Saved</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {drafts.map((draft) => (
+                <tr key={draft.id}>
+                  <td className="font-medium">
+                    {draft.firstName || draft.lastName
+                      ? `${draft.firstName || ""} ${draft.lastName || ""}`.trim()
+                      : <span className="text-muted-foreground italic">Not filled</span>}
+                  </td>
+                  <td>{draft.studentNumber || <span className="text-muted-foreground">—</span>}</td>
+                  <td>{draft.programmeName || <span className="text-muted-foreground">—</span>}</td>
+                  <td>{draft.yearOfPassing || <span className="text-muted-foreground">—</span>}</td>
+                  <td>{formatDate(draft.updatedAt || draft.createdAt)}</td>
+                  <td className="space-x-2">
+                    <button
+                      onClick={() => navigate(`/third-party/apply?draft=${draft.id}`)}
+                      className="btn-primary btn-sm"
+                    >
+                      Resume
+                    </button>
+                    <button
+                      onClick={() => onDelete(draft.id)}
+                      className="btn-secondary btn-sm text-red-600 hover:bg-red-50"
+                    >
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
 };

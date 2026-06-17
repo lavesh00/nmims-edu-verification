@@ -774,6 +774,40 @@ def get_forwarded_requests(admin=Depends(get_current_admin), conn=Depends(get_db
     return {"requests": [_build_request_out(conn, r) for r in (rows or [])]}
 
 
+from pydantic import BaseModel as _BaseModel
+
+class ReviewerCommentRequest(_BaseModel):
+    comment: str
+
+@router.patch("/verification-requests/{request_id}/reviewer-comment")
+def submit_reviewer_comment(
+    request_id: str,
+    data: ReviewerCommentRequest,
+    admin=Depends(get_current_admin),
+    conn=Depends(get_db),
+):
+    """Reviewer submits a comment on a forwarded verification request."""
+    req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found")
+
+    now = datetime.now(timezone.utc)
+    execute_query(conn, """
+        UPDATE verification_requests SET
+            reviewer_comment = %s,
+            reviewer_comment_by = %s,
+            reviewer_comment_date = %s,
+            updated_at = %s
+        WHERE id = %s""",
+        (data.comment.strip(),
+         admin.get("full_name") or admin.get("username") or "Reviewer",
+         now, now, request_id))
+    conn.commit()
+
+    req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
+    return _build_request_out(conn, req)
+
+
 @router.post("/verification-requests/{request_id}/upload-document")
 def upload_verified_document(
     request_id: str,

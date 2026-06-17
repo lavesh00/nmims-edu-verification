@@ -43,6 +43,14 @@ export const verificationApi = {
 
   resubmit: (formData: FormData) => api.upload("/verification-requests/resubmit", formData),
 
+  saveDraft: (formData: FormData) => api.upload("/verification-requests/draft", formData),
+
+  getDrafts: (): Promise<{ drafts: any[] }> => api.get("/verification-requests/drafts"),
+
+  updateDraft: (id: string, formData: FormData) => api.patch(`/verification-requests/${id}/draft`, formData),
+
+  deleteDraft: (id: string) => api.delete(`/verification-requests/${id}/draft`),
+
   /** Fetch invoice HTML as blob for download/print. */
   downloadInvoice: async (requestId: string): Promise<Blob> => {
     const base = import.meta.env.VITE_API_URL || "http://localhost:8000/api";

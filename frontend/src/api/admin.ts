@@ -44,6 +44,9 @@ export const adminApi = {
   forwardForReview: (id: string, data: { admin_ids?: string[]; emails?: string[] }) =>
     api.patch(`/admin/verification-requests/${id}/forward`, data),
 
+  submitReviewerComment: (id: string, comment: string) =>
+    api.patch(`/admin/verification-requests/${id}/reviewer-comment`, { comment }),
+
   uploadDocument: (id: string, formData: FormData) =>
     api.upload(`/admin/verification-requests/${id}/upload-document`, formData),
 
