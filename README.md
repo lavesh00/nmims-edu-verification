@@ -83,9 +83,7 @@ The app will be available at `http://localhost:8080`.
 
 ### Default Credentials
 
-| Role | Username/Email | Password |
-|------|---------------|----------|
-| Admin | admin | admin123 |
+The seed script creates an `admin` super-admin account. The password is read from the `ADMIN_DEFAULT_PASSWORD` environment variable; if unset, a random password is generated and printed to the console on first run.
 
 Students and agencies can register via the UI.
 

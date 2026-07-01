@@ -23,6 +23,9 @@ from app.config import UPLOAD_DIR, MAX_FILE_SIZE
 # Allowed file extensions for applicant document uploads
 _ALLOWED_DOC_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx"}
 
+# request_type values that non-admin callers may supply; "Government" is admin-only
+_ALLOWED_PUBLIC_REQUEST_TYPES = {"Regular", "Urgent"}
+
 
 def _generate_tracking_number() -> str:
     """Generate a random tracking number in format VER-XXXXXXXX (8 uppercase alphanumeric)."""
@@ -210,6 +213,8 @@ def create_public_verification_request(
     conn=Depends(get_db),
 ):
     """Create a verification request without authentication (anonymous student submission)."""
+    if request_type not in _ALLOWED_PUBLIC_REQUEST_TYPES:
+        raise HTTPException(status_code=400, detail="Invalid request_type. Allowed: Regular, Urgent")
     # Calculate fee
     fee = calculate_fee(conn, year_of_passing, request_type)
 
@@ -381,6 +386,8 @@ def create_verification_request(
     conn=Depends(get_db),
 ):
     """Create a new verification request with file uploads."""
+    if request_type not in _ALLOWED_PUBLIC_REQUEST_TYPES:
+        raise HTTPException(status_code=400, detail="Invalid request_type. Allowed: Regular, Urgent")
     # Calculate fee
     fee = calculate_fee(conn, year_of_passing, request_type)
 
@@ -497,6 +504,8 @@ def save_draft(
     agency_id = str(current_user["id"])
     tracking_number = _generate_tracking_number()
 
+    if request_type not in _ALLOWED_PUBLIC_REQUEST_TYPES:
+        raise HTTPException(status_code=400, detail="Invalid request_type. Allowed: Regular, Urgent")
     base_amount = gst_amount = amount_payable = 0.0
     if year_of_passing:
         try:
@@ -591,6 +600,8 @@ def update_draft(
     if not existing:
         raise _HTTPException(status_code=404, detail="Draft not found")
 
+    if request_type not in _ALLOWED_PUBLIC_REQUEST_TYPES:
+        raise HTTPException(status_code=400, detail="Invalid request_type. Allowed: Regular, Urgent")
     now = datetime.now(timezone.utc)
     base_amount = gst_amount = amount_payable = float(existing.get("base_amount") or 0)
     if year_of_passing:
@@ -668,6 +679,8 @@ def submit_draft(
     now = datetime.now(timezone.utc)
     yr = year_of_passing or existing.get("year_of_passing")
     rt = request_type or existing.get("request_type", "Regular")
+    if rt not in _ALLOWED_PUBLIC_REQUEST_TYPES:
+        raise HTTPException(status_code=400, detail="Invalid request_type. Allowed: Regular, Urgent")
     fee = {"base_amount": float(existing.get("base_amount") or 0),
            "gst_amount": float(existing.get("gst_amount") or 0),
            "amount_payable": float(existing.get("amount_payable") or 0)}
@@ -1153,10 +1166,28 @@ def resubmit_rejected_request(
     old_rejection = req.get("rejection_reason") or ""
     current_count = req.get("resubmission_count") or 0
 
-    updates.append("status = %s")
-    values.append("PAYMENT_APPROVED")
-    updates.append("application_status = %s")
-    values.append("Payment Approved")
+    # Recalculate fee when year_of_passing changes so higher-tier requests aren't processed for free
+    effective_year = year_of_passing if year_of_passing is not None else req.get("year_of_passing", "")
+    new_fee = calculate_fee(conn, effective_year, req.get("request_type", "Regular"))
+    paid_amount = float(req.get("amount_payable") or 0)
+    needs_repayment = year_of_passing is not None and float(new_fee["amount_payable"]) > paid_amount
+
+    if needs_repayment:
+        updates.append("base_amount = %s")
+        values.append(new_fee["base_amount"])
+        updates.append("gst_amount = %s")
+        values.append(new_fee["gst_amount"])
+        updates.append("amount_payable = %s")
+        values.append(new_fee["amount_payable"])
+        updates.append("status = %s")
+        values.append("PENDING_PAYMENT")
+        updates.append("application_status = %s")
+        values.append("Pending")
+    else:
+        updates.append("status = %s")
+        values.append("PAYMENT_APPROVED")
+        updates.append("application_status = %s")
+        values.append("Payment Approved")
     updates.append("previous_rejection_reason = %s")
     values.append(old_rejection)
     updates.append("rejection_reason = %s")
