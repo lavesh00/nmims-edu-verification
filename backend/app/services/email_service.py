@@ -3,12 +3,18 @@ import logging
 import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+from html import escape as _html_escape
 from app.config import (
     SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD,
     SMTP_FROM_NAME, SMTP_FROM_EMAIL, SMTP_ENABLED,
     FRONTEND_URL,
 )
 from urllib.parse import urlencode
+
+
+def _e(value: str) -> str:
+    """HTML-escape a user-supplied string before embedding in email HTML."""
+    return _html_escape(str(value or ""), quote=True)
 
 logger = logging.getLogger(__name__)
 
@@ -77,10 +83,10 @@ def send_rejection_email(to_email: str, student_name: str, reason: str, resubmit
     html = f"""
     <html><body style="font-family: Arial, sans-serif; margin: 20px;">
     <h2 style="color: #CF0015;">SVKM's NMIMS - Education Verification</h2>
-    <p>Dear {student_name},</p>
+    <p>Dear {_e(student_name)},</p>
     <p>We regret to inform you that your education verification application has been <strong style="color: red;">rejected</strong>.</p>
     <div style="background: #fff3f3; border-left: 4px solid #f44336; padding: 12px; margin: 16px 0;">
-        <strong>Reason:</strong> {reason}
+        <strong>Reason:</strong> {_e(reason)}
     </div>
     {resubmit_html}
     <p>If you have questions, please contact the Examination Department.</p>
@@ -125,8 +131,8 @@ def send_approval_email(to_email: str, student_name: str, application_id: str, t
     html = f"""
     <html><body style="font-family: Arial, sans-serif; margin: 20px;">
     <h2 style="color: #CF0015;">SVKM's NMIMS - Education Verification</h2>
-    <p>Dear {student_name},</p>
-    <p>Your education verification application (<strong>{application_id[:8].upper()}</strong>) has been <strong style="color: green;">approved</strong>.</p>
+    <p>Dear {_e(student_name)},</p>
+    <p>Your education verification application (<strong>{_e(application_id[:8].upper())}</strong>) has been <strong style="color: green;">approved</strong>.</p>
     <div style="background: #e8f5e9; border-left: 4px solid #4caf50; padding: 12px; margin: 16px 0;">
         <strong>Status: VERIFIED</strong><br>
         Your educational credentials have been verified and confirmed as authentic by NMIMS University.
@@ -148,9 +154,9 @@ def send_verification_email(to_email: str, name: str, token: str = ""):
     html = f"""
     <html><body style="font-family: Arial, sans-serif; margin: 20px;">
     <h2 style="color: #8B0000;">SVKM's NMIMS - Education Verification</h2>
-    <p>Dear {name},</p>
+    <p>Dear {_e(name)},</p>
     <p>Please verify your email address to complete your registration.</p>
-    <p>Verification Token: <strong>{token}</strong></p>
+    <p>Verification Token: <strong>{_e(token)}</strong></p>
     <p>Regards,<br>NMIMS Verification Team</p>
     </body></html>
     """
@@ -170,9 +176,9 @@ def send_forward_email(to_emails: list, student_name: str, tracking_number: str,
         <p>Dear Reviewer,</p>
         <p>A verification application has been forwarded to you for review.</p>
         <div style="background: #e3f2fd; border-left: 4px solid #2196f3; padding: 12px; margin: 16px 0;">
-            <strong>Tracking Number:</strong> {tracking_number}<br>
-            <strong>Student:</strong> {student_name}<br>
-            <strong>Forwarded by:</strong> {sender_name}
+            <strong>Tracking Number:</strong> {_e(tracking_number)}<br>
+            <strong>Student:</strong> {_e(student_name)}<br>
+            <strong>Forwarded by:</strong> {_e(sender_name)}
         </div>
         <p>You can view the full application details using the link below:</p>
         <p><a href="{track_url}" style="background: #8B0000; color: white; padding: 10px 24px; text-decoration: none; border-radius: 4px; display: inline-block; font-weight: bold;">View Application Details</a></p>
@@ -190,8 +196,8 @@ def send_payment_reminder(to_email: str, student_name: str, amount: float, link:
     html = f"""
     <html><body style="font-family: Arial, sans-serif; margin: 20px;">
     <h2 style="color: #8B0000;">SVKM's NMIMS - Education Verification</h2>
-    <p>Dear {student_name},</p>
-    <p>This is a reminder to complete your payment of <strong>Rs. {amount}/-</strong> for your education verification application.</p>
+    <p>Dear {_e(student_name)},</p>
+    <p>This is a reminder to complete your payment of <strong>Rs. {_e(str(amount))}/-</strong> for your education verification application.</p>
     {link_html}
     <p>Regards,<br>NMIMS Verification Team</p>
     </body></html>
@@ -228,14 +234,14 @@ def send_tracking_email(to_email: str, student_name: str, tracking_number: str, 
             SVKM's NMIMS - Education Verification Portal
         </h2>
 
-        <p>Dear {student_name},</p>
+        <p>Dear {_e(student_name)},</p>
 
-        <p>Your payment of <strong>Rs. {amount_paid:.2f}/-</strong> has been received successfully.
+        <p>Your payment of <strong>Rs. {_e(f"{amount_paid:.2f}")}/-</strong> has been received successfully.
         Your verification application is now being processed.</p>
 
         <div style="background: #f0f7ff; border: 2px solid #CF0015; border-radius: 8px; padding: 20px; margin: 20px 0; text-align: center;">
             <p style="margin: 0 0 5px 0; font-size: 13px; color: #666;">Your Tracking Number</p>
-            <p style="margin: 0; font-size: 28px; font-weight: bold; letter-spacing: 3px; color: #231f20;">{tracking_number}</p>
+            <p style="margin: 0; font-size: 28px; font-weight: bold; letter-spacing: 3px; color: #231f20;">{_e(tracking_number)}</p>
         </div>
 
         {invoice_html}

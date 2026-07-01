@@ -21,6 +21,10 @@ from app.database import get_db, execute_query
 from app.auth import create_access_token, get_current_user, get_current_agency, get_current_admin, decode_token
 from app.models.schemas import UserSignup, UserLogin, AdminLogin, AgencyRegister, AgencyLogin, TokenResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from app.config import MAX_FILE_SIZE
+
+# Allowed extensions for ID proof documents (no HTML/SVG — prevents XSS via inline serving)
+_ALLOWED_ID_PROOF_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png"}
 
 limiter = Limiter(key_func=get_remote_address)
 
@@ -172,23 +176,36 @@ def agency_register(
         fetch_one=True,
     )
 
-    # Save ID proof (required)
+    # Save ID proof (required) — strict extension + size validation to prevent XSS
     import os, uuid as _uuid
     from app.config import UPLOAD_DIR
-    ext = os.path.splitext(id_proof.filename or "file")[1]
+    ext = os.path.splitext(id_proof.filename or "file")[1].lower()
+    if ext not in _ALLOWED_ID_PROOF_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"ID proof must be a PDF, JPG, or PNG file. Got: '{ext}'",
+        )
+    contents = id_proof.file.read()
+    if len(contents) > MAX_FILE_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File too large. Maximum size is {MAX_FILE_SIZE // (1024 * 1024)} MB.",
+        )
     stored_name = f"{_uuid.uuid4().hex}{ext}"
     doc_dir = os.path.join(UPLOAD_DIR, "id_proofs")
     os.makedirs(doc_dir, exist_ok=True)
     file_path = os.path.join(doc_dir, stored_name)
-    contents = id_proof.file.read()
     with open(file_path, "wb") as f:
         f.write(contents)
+    # Store a safe MIME type derived from the validated extension, not from the client-supplied header
+    _safe_mime = {"pdf": "application/pdf", "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png"}
+    safe_mime = _safe_mime.get(ext.lstrip("."), "application/octet-stream")
     execute_query(
         conn,
         """INSERT INTO attachments (agency_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type)
            VALUES (%s, 'id_proof', %s, %s, %s, %s, %s, 'agency')""",
         (str(agency["id"]), id_proof.filename, stored_name,
-         id_proof.content_type or "application/octet-stream",
+         safe_mime,
          len(contents), f"id_proofs/{stored_name}"),
     )
 

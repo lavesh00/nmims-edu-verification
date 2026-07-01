@@ -23,6 +23,7 @@ from app.services.grayquest_service import (
     generate_reference_id,
     fetch_payment_status,
     verify_webhook_ip,
+    verify_webhook_signature,
 )
 from app.services.email_service import send_tracking_email
 
@@ -44,6 +45,25 @@ class InitiatePaymentResponse(BaseModel):
 
 
 # ── Helpers ─────────────────────────────────────────────────
+
+def _assert_payment_ownership(conn, verification_id: str, current_user: dict):
+    """Raise 403 if the current user does not own the verification request."""
+    req = execute_query(
+        conn,
+        "SELECT agency_id, receiver_email FROM verification_requests WHERE id = %s",
+        (verification_id,),
+        fetch_one=True,
+    )
+    if not req:
+        raise HTTPException(status_code=404, detail="Verification request not found")
+    if current_user["type"] == "agency":
+        if str(req.get("agency_id") or "") != current_user["id"]:
+            raise HTTPException(status_code=403, detail="Access denied")
+    elif current_user["type"] == "student":
+        user_email = (current_user["data"].get("email") or "").lower()
+        if (req.get("receiver_email") or "").lower() != user_email:
+            raise HTTPException(status_code=403, detail="Access denied")
+
 
 def _send_tracking_email_if_success(verification_id: str, amount: float, conn):
     """Send tracking email (with invoice link) after successful payment. Best-effort."""
@@ -304,14 +324,14 @@ def verify_payment_status(
         except Exception as e:
             logger.warning("verify-status: Could not check GQ Status API for ref=%s: %s", ref, e)
 
+    # Note: studentName and email are intentionally omitted — this endpoint is
+    # unauthenticated and the ref+vid params can leak via browser history/referrer.
     return {
         "paymentId": str(payment["id"]),
         "verificationId": str(payment["verification_id"]),
         "amount": float(payment["amount"]),
         "paymentStatus": payment["payment_status"],
         "trackingNumber": payment.get("tracking_number") or "",
-        "studentName": f"{payment.get('first_name', '')} {payment.get('last_name', '')}".strip(),
-        "email": payment.get("receiver_email") or "",
         "gqPaymentMethod": payment.get("gq_payment_method") or "",
         "invoiceNumber": payment.get("invoice_number") or "",
         "paidAt": str(payment["paid_at"]) if payment.get("paid_at") else None,
@@ -428,14 +448,14 @@ def resolve_gq_payment(
     if not payment:
         raise HTTPException(status_code=404, detail="Payment not found for this application code")
 
+    # Note: studentName and email are intentionally omitted — this endpoint is
+    # unauthenticated and the mihpayid/vid params can leak via browser history/referrer.
     return {
         "paymentId": str(payment["id"]),
         "verificationId": str(payment["verification_id"]),
         "amount": float(payment["amount"]),
         "paymentStatus": payment["payment_status"],
         "trackingNumber": payment.get("tracking_number") or "",
-        "studentName": f"{payment.get('first_name', '')} {payment.get('last_name', '')}".strip(),
-        "email": payment.get("receiver_email") or "",
         "gqPaymentMethod": payment.get("gq_payment_method") or "",
         "invoiceNumber": payment.get("invoice_number") or "",
         "paidAt": str(payment["paid_at"]) if payment.get("paid_at") else None,
@@ -447,14 +467,23 @@ def resolve_gq_payment(
 @router.post("/webhook")
 async def grayquest_webhook(request: Request, background_tasks: BackgroundTasks, conn=Depends(get_db)):
     """Receive real-time payment updates from GrayQuest.
-    Security: IP whitelist. Idempotent: duplicate events logged but not re-processed.
+    Security: IP allowlist + optional HMAC signature verification.
+    Idempotent: duplicate events logged but not re-processed.
     """
     source_ip = request.client.host if request.client else "unknown"
     if not verify_webhook_ip(source_ip):
         raise HTTPException(status_code=403, detail="Forbidden: IP not whitelisted")
 
+    # Read raw bytes first so we can verify HMAC before parsing
+    raw_body = await request.body()
+    sig_header = request.headers.get("X-GQ-Signature", "")
+    if not verify_webhook_signature(raw_body, sig_header):
+        logger.warning("GQ webhook HMAC mismatch from IP %s", source_ip)
+        raise HTTPException(status_code=403, detail="Forbidden: invalid webhook signature")
+
     try:
-        body = await request.json()
+        import json as _json
+        body = _json.loads(raw_body)
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid JSON payload")
 
@@ -625,6 +654,7 @@ def _generate_invoice_number(conn, payment_id: str):
 @router.get("/check-status/{verification_id}")
 def check_payment_status_from_gq(verification_id: str, current_user=Depends(get_current_user_or_agency), conn=Depends(get_db)):
     """Poll GQ Status Fetch API and sync local DB. Fallback if webhook missed."""
+    _assert_payment_ownership(conn, verification_id, current_user)
     payment = execute_query(
         conn,
         "SELECT * FROM payments WHERE verification_id = %s ORDER BY created_at DESC LIMIT 1",
@@ -696,6 +726,7 @@ def check_payment_status_from_gq(verification_id: str, current_user=Depends(get_
 @router.get("/history/{verification_id}")
 def get_payment_history(verification_id: str, current_user=Depends(get_current_user_or_agency), conn=Depends(get_db)):
     """All payment attempts for a verification request."""
+    _assert_payment_ownership(conn, verification_id, current_user)
     rows = execute_query(
         conn,
         "SELECT * FROM payments WHERE verification_id = %s ORDER BY created_at DESC",
@@ -727,6 +758,7 @@ def get_payment_history(verification_id: str, current_user=Depends(get_current_u
 @router.get("/{verification_id}")
 def get_payment(verification_id: str, current_user=Depends(get_current_user_or_agency), conn=Depends(get_db)):
     """Get latest payment info (backward compat)."""
+    _assert_payment_ownership(conn, verification_id, current_user)
     payment = execute_query(
         conn,
         "SELECT * FROM payments WHERE verification_id = %s ORDER BY created_at DESC LIMIT 1",

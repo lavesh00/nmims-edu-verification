@@ -48,7 +48,8 @@ GQ_BASE_URL = os.getenv("GQ_BASE_URL", "https://erp-api-stage.graydev.tech")
 GQ_API_KEY = os.getenv("GQ_API_KEY", "")
 GQ_AUTH_HEADER = os.getenv("GQ_AUTH_HEADER", "")  # "Basic <b64>"
 GQ_SLUG = os.getenv("GQ_SLUG", "svkm-nmims-all-vile-parle")
-GQ_WEBHOOK_URL = os.getenv("GQ_WEBHOOK_URL", "")  # ngrok or production URL for webhook
+GQ_WEBHOOK_URL = os.getenv("GQ_WEBHOOK_URL", "")  # production webhook URL registered with GrayQuest
+GQ_WEBHOOK_SECRET = os.getenv("GQ_WEBHOOK_SECRET", "")  # shared secret for HMAC signature verification
 GQ_WEBHOOK_ALLOWED_IPS = [
     ip.strip()
     for ip in os.getenv("GQ_WEBHOOK_ALLOWED_IPS", "").split(",")

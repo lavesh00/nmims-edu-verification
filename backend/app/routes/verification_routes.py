@@ -18,7 +18,10 @@ from app.database import get_db, execute_query
 from fastapi.security import HTTPAuthorizationCredentials
 from app.auth import get_current_user_or_agency, get_current_principal, decode_token, security
 from app.services.fee_service import calculate_fee
-from app.config import UPLOAD_DIR
+from app.config import UPLOAD_DIR, MAX_FILE_SIZE
+
+# Allowed file extensions for applicant document uploads
+_ALLOWED_DOC_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx"}
 
 
 def _generate_tracking_number() -> str:
@@ -32,13 +35,25 @@ router = APIRouter(prefix="/api/verification-requests", tags=["verification"])
 
 def _save_file(file: UploadFile, category: str) -> dict:
     """Save uploaded file to disk and return metadata."""
-    ext = os.path.splitext(file.filename or "file")[1]
+    ext = os.path.splitext(file.filename or "file")[1].lower()
+    if ext not in _ALLOWED_DOC_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"File type '{ext}' not allowed. Accepted: {', '.join(sorted(_ALLOWED_DOC_EXTENSIONS))}",
+        )
+
+    contents = file.file.read()
+    if len(contents) > MAX_FILE_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File too large. Maximum size is {MAX_FILE_SIZE // (1024 * 1024)} MB.",
+        )
+
     stored_name = f"{uuid.uuid4().hex}{ext}"
     dir_path = os.path.join(UPLOAD_DIR, category)
     os.makedirs(dir_path, exist_ok=True)
     file_path = os.path.join(dir_path, stored_name)
 
-    contents = file.file.read()
     with open(file_path, "wb") as f:
         f.write(contents)
 
@@ -303,6 +318,44 @@ def track_verification_request(
     if not req:
         raise HTTPException(status_code=404, detail="No verification request found with that tracking number and email")
 
+    return _build_request_out(conn, req)
+
+
+@router.post("/reviewer-comment")
+def submit_reviewer_comment(
+    tracking_number: str = Form(...),
+    email: str = Form(...),
+    comment: str = Form(...),
+    conn=Depends(get_db),
+):
+    """Submit a reviewer comment. No JWT required — authenticated via tracking_number + email in forwarded_to."""
+    req = execute_query(
+        conn,
+        "SELECT * FROM verification_requests WHERE tracking_number = %s AND %s = ANY(forwarded_to)",
+        (tracking_number, email),
+        fetch_one=True,
+    )
+    if not req:
+        req = execute_query(
+            conn,
+            "SELECT * FROM verification_requests WHERE id::text = %s AND %s = ANY(forwarded_to)",
+            (tracking_number, email),
+            fetch_one=True,
+        )
+    if not req:
+        raise HTTPException(status_code=403, detail="Not authorized: email not in reviewer list for this request")
+
+    now = datetime.now(timezone.utc)
+    execute_query(
+        conn,
+        """UPDATE verification_requests
+           SET reviewer_comment = %s, reviewer_comment_by = %s, reviewer_comment_date = %s, updated_at = %s
+           WHERE id = %s""",
+        (comment.strip(), email, now, now, str(req["id"])),
+    )
+    conn.commit()
+
+    req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (str(req["id"]),), fetch_one=True)
     return _build_request_out(conn, req)
 
 
@@ -800,8 +853,23 @@ def download_attachment(
 
 
 @router.get("/{request_id}/invoice")
-def generate_invoice(request_id: str, conn=Depends(get_db)):
-    """Generate a formal PDF invoice for a verification request."""
+def generate_invoice(
+    request_id: str,
+    token: Optional[str] = Query(default=None),
+    tracking_number: Optional[str] = Query(default=None),
+    email: Optional[str] = Query(default=None),
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    conn=Depends(get_db),
+):
+    """Generate a formal PDF invoice for a verification request. Requires ownership proof."""
+    bearer_token = credentials.credentials if credentials else token
+    _authorize_request_access(
+        conn,
+        request_id,
+        token=bearer_token,
+        tracking_number=tracking_number,
+        email=email,
+    )
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
     if not req:
         raise HTTPException(status_code=404, detail="Request not found")

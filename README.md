@@ -137,8 +137,9 @@ GQ_BASE_URL=https://erp-api-stage.graydev.tech
 GQ_API_KEY=<your-gq-api-key>
 GQ_AUTH_HEADER=Basic <base64-encoded-credentials>
 GQ_SLUG=svkm-nmims-all-vile-parle
-GQ_WEBHOOK_URL=<your-webhook-url>   # ngrok URL for local dev, production URL for prod
-GQ_WEBHOOK_ALLOWED_IPS=<comma-separated-ips>
+GQ_WEBHOOK_URL=<your-production-webhook-url>
+GQ_WEBHOOK_ALLOWED_IPS=<comma-separated-ips>   # Required in production
+GQ_WEBHOOK_SECRET=<shared-secret>              # Optional HMAC verification
 
 # ── Frontend URL (for email links) ──
 FRONTEND_URL=http://localhost:8080

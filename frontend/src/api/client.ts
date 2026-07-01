@@ -16,7 +16,6 @@ async function request<T = any>(
   const token = localStorage.getItem("authToken");
   const headers: Record<string, string> = {
     ...(options.headers as Record<string, string>),
-    "ngrok-skip-browser-warning": "true",
   };
 
   if (token) {

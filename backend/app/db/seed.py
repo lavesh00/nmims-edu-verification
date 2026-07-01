@@ -646,21 +646,30 @@ def seed_master_data(conn):
 
 
 def seed_admin(conn):
-    """Seed default admin user: admin / admin123"""
+    """Seed default admin user. Password is read from ADMIN_DEFAULT_PASSWORD env var — never hardcoded."""
+    import os as _os
+    import secrets as _secrets
     with conn.cursor() as cur:
         cur.execute("SELECT COUNT(*) FROM admin_users WHERE username = 'admin'")
         if cur.fetchone()[0] > 0:
             print("[SKIP] Admin user already exists.")
             return
 
-        password_hash = bcrypt.hash("admin123")
+        password = _os.getenv("ADMIN_DEFAULT_PASSWORD", "")
+        if not password:
+            # Generate a secure random password and print it once — the operator must save it
+            password = _secrets.token_urlsafe(16)
+            print(f"[WARN] ADMIN_DEFAULT_PASSWORD not set. Generated random password: {password}")
+            print("[WARN] Save this password now — it will not be shown again.")
+
+        password_hash = bcrypt.hash(password)
         cur.execute(
             """INSERT INTO admin_users (username, password_hash, full_name, email, role)
                VALUES (%s, %s, %s, %s, %s)""",
             ("admin", password_hash, "System Administrator", "admin@nmims.edu", "super_admin"),
         )
     conn.commit()
-    print("[OK] Default admin user created (admin / admin123).")
+    print("[OK] Default admin user created (username: admin).")
 
 
 def seed_fee_rules(conn):

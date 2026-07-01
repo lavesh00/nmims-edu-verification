@@ -19,8 +19,11 @@ from app.config import (
     GQ_SLUG,
     GQ_WEBHOOK_URL,
     GQ_WEBHOOK_ALLOWED_IPS,
+    GQ_WEBHOOK_SECRET,
     FRONTEND_URL,
 )
+import os as _os
+_is_dev = _os.getenv("ENVIRONMENT", "development").lower() in ("development", "dev", "local")
 
 logger = logging.getLogger(__name__)
 
@@ -194,12 +197,36 @@ def fetch_payment_status(
 def verify_webhook_ip(source_ip: str) -> bool:
     """Check if the incoming webhook request IP is allowed.
 
-    If no whitelist is configured, allows all IPs (staging mode).
+    In production (ENVIRONMENT != development/dev/local), rejects the request
+    if GQ_WEBHOOK_ALLOWED_IPS is not configured — open-to-all is a security risk.
+    In development, allows all IPs with a warning.
     """
     if not GQ_WEBHOOK_ALLOWED_IPS:
-        logger.debug("No GQ webhook IP whitelist configured — allowing all (staging)")
-        return True
+        if _is_dev:
+            logger.warning("No GQ_WEBHOOK_ALLOWED_IPS configured — allowing all (dev mode only)")
+            return True
+        else:
+            logger.error("GQ_WEBHOOK_ALLOWED_IPS is not set — rejecting webhook in production")
+            return False
     allowed = source_ip in GQ_WEBHOOK_ALLOWED_IPS
     if not allowed:
         logger.warning("Blocked GQ webhook from unauthorized IP: %s", source_ip)
     return allowed
+
+
+def verify_webhook_signature(body_bytes: bytes, signature_header: str) -> bool:
+    """Verify HMAC-SHA256 signature from GrayQuest webhook if GQ_WEBHOOK_SECRET is configured.
+
+    Returns True if no secret is configured (signature check skipped),
+    or if the computed HMAC matches the provided signature header.
+    """
+    if not GQ_WEBHOOK_SECRET:
+        return True
+    import hmac as _hmac
+    import hashlib as _hashlib
+    expected = _hmac.new(
+        GQ_WEBHOOK_SECRET.encode(),
+        body_bytes,
+        _hashlib.sha256,
+    ).hexdigest()
+    return _hmac.compare_digest(expected, signature_header or "")
