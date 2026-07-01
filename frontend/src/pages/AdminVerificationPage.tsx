@@ -22,7 +22,6 @@ const AdminVerificationPage = () => {
   const [approvalFile, setApprovalFile] = useState<File | null>(null);
   const [reviewerComment, setReviewerComment] = useState<string>("");
   const [submittingComment, setSubmittingComment] = useState(false);
-  const [adminList, setAdminList] = useState<any[]>([]);
   const { user } = useAuth();
 
   useEffect(() => {
@@ -30,11 +29,6 @@ const AdminVerificationPage = () => {
     fetchRequest();
   }, [id]);
 
-  useEffect(() => {
-    if (action === "forward" && adminList.length === 0) {
-      adminApi.getAdmins().then((res: any) => setAdminList(res.admins || [])).catch(() => {});
-    }
-  }, [action]);
 
   const fetchRequest = async () => {
     setLoading(true);
@@ -412,8 +406,9 @@ const AdminVerificationPage = () => {
               </div>
             )}
 
-            {/* Input — only shown to the assigned reviewer */}
-            {user?.id === request.forwardedToAdminId && (
+            {/* Input — only shown to the assigned reviewer (match by UUID or email) */}
+            {(user?.id === request.forwardedToAdminId ||
+              (user?.email && request.forwardedTo?.includes(user.email))) && (
               <div className="form-section border-l-4 border-l-primary">
                 <label className="form-label font-semibold">
                   {request.reviewerComment ? "Update Your Review Comment:" : "Submit Review Comment:"}
@@ -540,24 +535,19 @@ const AdminVerificationPage = () => {
               </div>
             )}
 
-            {/* Forward - Admin dropdown */}
+            {/* Forward - Email input */}
             {action === "forward" && (
               <div className="form-section border-l-4 border-l-primary">
-                <label className="form-label">Select Reviewer Admin:</label>
-                <select
+                <label className="form-label">Enter Email to Forward To:</label>
+                <input
+                  type="email"
                   value={forwardEmail}
                   onChange={(e) => setForwardEmail(e.target.value)}
-                  className="form-select"
-                >
-                  <option value="">— Select an admin —</option>
-                  {adminList.filter((a) => a.id !== user?.id).map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.fullName || a.username}{a.email ? ` (${a.email})` : ""}
-                    </option>
-                  ))}
-                </select>
+                  placeholder="reviewer@example.com"
+                  className="form-input"
+                />
                 <p className="text-xs text-muted-foreground mt-2">
-                  The selected admin will see this request in their Forwarded Requests tab and can add a reviewer comment.
+                  Enter the reviewer's email. They will receive a notification, and if they have an admin account with this email, they can add a review comment from their dashboard.
                 </p>
               </div>
             )}

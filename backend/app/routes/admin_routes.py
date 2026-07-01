@@ -760,17 +760,27 @@ def forward_for_review(
 def get_forwarded_requests(admin=Depends(get_current_admin), conn=Depends(get_db)):
     """Get requests forwarded to the current admin (by admin ID or email)."""
     admin_id = str(admin["id"])
-    admin_email = admin.get("email", "")
-    rows = execute_query(
-        conn,
-        """SELECT * FROM verification_requests
-           WHERE (forwarded_to_admin_id = %s
-                  OR %s = ANY(forwarded_to))
-             AND status IN ('IN_PROCESS', 'PAYMENT_APPROVED')
-           ORDER BY forwarded_date DESC""",
-        (admin_id, admin_email),
-        fetch_all=True,
-    )
+    admin_email = admin.get("email") or ""
+    if admin_email:
+        rows = execute_query(
+            conn,
+            """SELECT * FROM verification_requests
+               WHERE (forwarded_to_admin_id = %s OR %s = ANY(forwarded_to))
+                 AND status IN ('IN_PROCESS', 'PAYMENT_APPROVED', 'COMPLETED', 'REJECTED')
+               ORDER BY forwarded_date DESC""",
+            (admin_id, admin_email),
+            fetch_all=True,
+        )
+    else:
+        rows = execute_query(
+            conn,
+            """SELECT * FROM verification_requests
+               WHERE forwarded_to_admin_id = %s
+                 AND status IN ('IN_PROCESS', 'PAYMENT_APPROVED', 'COMPLETED', 'REJECTED')
+               ORDER BY forwarded_date DESC""",
+            (admin_id,),
+            fetch_all=True,
+        )
     return {"requests": [_build_request_out(conn, r) for r in (rows or [])]}
 
 
