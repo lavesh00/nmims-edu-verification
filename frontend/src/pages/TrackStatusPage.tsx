@@ -11,6 +11,8 @@ const TrackStatusPage = () => {
   const [searchParams] = useSearchParams();
   const [request, setRequest] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [reviewerComment, setReviewerComment] = useState("");
+  const [submittingComment, setSubmittingComment] = useState(false);
 
   useEffect(() => {
     // Priority 1: Check URL query params (from email link)
@@ -50,6 +52,34 @@ const TrackStatusPage = () => {
   // Use the email from URL params (works for both students and forwarded reviewers)
   const trackingEmail = searchParams.get("email") || request?.receiverEmail || "";
   const trackingId = searchParams.get("tracking") || request?.trackingNumber || "";
+
+  // True when the current viewer is a forwarded reviewer (not the applicant)
+  const isReviewer = !!(
+    trackingEmail &&
+    request?.forwardedTo &&
+    (request.forwardedTo as string[]).some(
+      (e) => e.toLowerCase() === trackingEmail.toLowerCase()
+    )
+  );
+
+  const handleSubmitComment = async () => {
+    if (!reviewerComment.trim()) {
+      toast({ title: "Empty Comment", description: "Please enter a comment before submitting.", variant: "destructive" });
+      return;
+    }
+    setSubmittingComment(true);
+    try {
+      const updated = await verificationApi.submitReviewerComment(trackingId, trackingEmail, reviewerComment.trim());
+      setRequest(updated);
+      sessionStorage.setItem("trackedRequest", JSON.stringify(updated));
+      setReviewerComment("");
+      toast({ title: "Comment Submitted", description: "Your review comment has been saved." });
+    } catch (err: any) {
+      toast({ title: "Error", description: err.message || "Failed to submit comment", variant: "destructive" });
+    } finally {
+      setSubmittingComment(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -187,6 +217,46 @@ const TrackStatusPage = () => {
                 </a>
               ))}
             </div>
+          </div>
+        )}
+
+        {/* Reviewer Comment Section — only shown to forwarded reviewers */}
+        {isReviewer && (
+          <div className="form-section mt-6">
+            <h3 className="font-semibold mb-3">Your Review Comment</h3>
+
+            {/* Show existing comment */}
+            {request.reviewerComment && (
+              <div className="rounded-lg border border-blue-300 bg-blue-50 p-4 mb-4">
+                <p className="text-sm font-medium text-blue-800 mb-1">Submitted comment:</p>
+                <p className="text-sm text-gray-800">{request.reviewerComment}</p>
+                <p className="text-xs text-muted-foreground mt-2">
+                  — {request.reviewerCommentBy || trackingEmail}
+                  {request.reviewerCommentDate ? `, ${new Date(request.reviewerCommentDate).toLocaleDateString("en-IN")}` : ""}
+                </p>
+              </div>
+            )}
+
+            <label className="form-label font-medium">
+              {request.reviewerComment ? "Update your comment:" : "Add your review comment:"}
+            </label>
+            <textarea
+              value={reviewerComment}
+              onChange={(e) => setReviewerComment(e.target.value)}
+              placeholder="Enter your verification notes, observations, or findings..."
+              className="form-textarea"
+              rows={4}
+            />
+            <p className="text-xs text-muted-foreground mt-1">
+              Your comment will be visible to the NMIMS admin who forwarded this request.
+            </p>
+            <button
+              onClick={handleSubmitComment}
+              disabled={submittingComment}
+              className="btn-primary mt-3"
+            >
+              {submittingComment ? "Submitting..." : request.reviewerComment ? "Update Comment" : "Submit Comment"}
+            </button>
           </div>
         )}
       </main>

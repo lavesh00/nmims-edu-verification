@@ -53,6 +53,14 @@ export const verificationApi = {
 
   deleteDraft: (id: string) => api.delete(`/verification-requests/${id}/draft`),
 
+  submitReviewerComment: (trackingNumber: string, email: string, comment: string) => {
+    const fd = new FormData();
+    fd.append("tracking_number", trackingNumber);
+    fd.append("email", email);
+    fd.append("comment", comment);
+    return api.upload("/verification-requests/reviewer-comment", fd);
+  },
+
   /** Fetch invoice HTML as blob for download/print. */
   downloadInvoice: async (requestId: string): Promise<Blob> => {
     const base = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
@@ -60,7 +68,6 @@ export const verificationApi = {
     const res = await fetch(`${base}/verification-requests/${requestId}/invoice`, {
       headers: {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        "ngrok-skip-browser-warning": "true",
       },
     });
     if (!res.ok) throw new Error("Failed to generate invoice");

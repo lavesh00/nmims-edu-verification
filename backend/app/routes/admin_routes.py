@@ -35,7 +35,9 @@ from app.models.schemas import RejectRequest, ForwardRequest, AgencyReject, Admi
 from app.services.email_service import (
     send_rejection_email, send_approval_email, send_forward_email
 )
-from app.config import UPLOAD_DIR, FRONTEND_URL
+from app.config import UPLOAD_DIR, FRONTEND_URL, MAX_FILE_SIZE
+
+_ALLOWED_ADMIN_DOC_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx"}
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -377,13 +379,23 @@ async def approve_verification(request_id: str, document: UploadFile = File(None
     try:
         if document and document.filename:
             # Admin uploaded a verification document manually
-            ext = os.path.splitext(document.filename or "doc")[1]
+            ext = os.path.splitext(document.filename or "doc")[1].lower()
+            if ext not in _ALLOWED_ADMIN_DOC_EXTENSIONS:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"File type '{ext}' not allowed. Accepted: {', '.join(sorted(_ALLOWED_ADMIN_DOC_EXTENSIONS))}",
+                )
+            contents = await document.read()
+            if len(contents) > MAX_FILE_SIZE:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"File too large. Maximum size is {MAX_FILE_SIZE // (1024 * 1024)} MB.",
+                )
             stored_name = f"{uuid.uuid4().hex}{ext}"
             doc_dir = os.path.join(UPLOAD_DIR, "approved_documents")
             os.makedirs(doc_dir, exist_ok=True)
             file_path = os.path.join(doc_dir, stored_name)
 
-            contents = await document.read()
             with open(file_path, "wb") as f:
                 f.write(contents)
 
@@ -775,40 +787,6 @@ def get_forwarded_requests(admin=Depends(get_current_admin), conn=Depends(get_db
     return {"requests": [_build_request_out(conn, r) for r in (rows or [])]}
 
 
-from pydantic import BaseModel as _BaseModel
-
-class ReviewerCommentRequest(_BaseModel):
-    comment: str
-
-@router.patch("/verification-requests/{request_id}/reviewer-comment")
-def submit_reviewer_comment(
-    request_id: str,
-    data: ReviewerCommentRequest,
-    admin=Depends(get_current_admin),
-    conn=Depends(get_db),
-):
-    """Reviewer submits a comment on a forwarded verification request."""
-    req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
-    if not req:
-        raise HTTPException(status_code=404, detail="Request not found")
-
-    now = datetime.now(timezone.utc)
-    execute_query(conn, """
-        UPDATE verification_requests SET
-            reviewer_comment = %s,
-            reviewer_comment_by = %s,
-            reviewer_comment_date = %s,
-            updated_at = %s
-        WHERE id = %s""",
-        (data.comment.strip(),
-         admin.get("full_name") or admin.get("username") or "Reviewer",
-         now, now, request_id))
-    conn.commit()
-
-    req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
-    return _build_request_out(conn, req)
-
-
 @router.post("/verification-requests/{request_id}/upload-document")
 def upload_verified_document(
     request_id: str,
@@ -874,7 +852,7 @@ def get_reports(
     conn=Depends(get_db),
 ):
     """Get report data with filters."""
-    where = ["vr.status != 'PENDING_PAYMENT'"]
+    where = ["vr.status NOT IN ('PENDING_PAYMENT', 'DRAFT')"]
     params = []
 
     if status:
@@ -1000,6 +978,11 @@ def export_reports(
         fetch_all=True,
     )
 
+    def _csv_safe(value) -> str:
+        """Prevent CSV/formula injection by prefixing formula-trigger chars with a tab."""
+        s = str(value) if value is not None else ""
+        return ("\t" + s) if s and s[0] in ("=", "+", "-", "@") else s
+
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow([
@@ -1019,17 +1002,17 @@ def export_reports(
         )
         writer.writerow([
             str(r["created_at"])[:10] if r["created_at"] else "",
-            r["first_name"], r["last_name"], r["student_number"],
-            r.get("school_name") or "", r.get("campus_name") or "",
-            r.get("programme_name") or "", r.get("year_of_passing") or "",
-            r.get("cgpa") or "", r["request_type"],
+            _csv_safe(r["first_name"]), _csv_safe(r["last_name"]), _csv_safe(r["student_number"]),
+            _csv_safe(r.get("school_name") or ""), _csv_safe(r.get("campus_name") or ""),
+            _csv_safe(r.get("programme_name") or ""), _csv_safe(r.get("year_of_passing") or ""),
+            _csv_safe(r.get("cgpa") or ""), _csv_safe(r["request_type"]),
             float(r["amount_payable"]), r["status"], r["application_status"],
-            pay.get("gq_application_code", "") if pay else "",
-            pay.get("gq_reference_id", "") if pay else "",
-            pay.get("invoice_number", "") if pay else "",
-            pay.get("gq_bank_reference_id", "") if pay else "",
-            pay.get("transaction_id", "") if pay else "",
-            pay.get("gq_payment_method", "") if pay else "",
+            _csv_safe(pay.get("gq_application_code", "") if pay else ""),
+            _csv_safe(pay.get("gq_reference_id", "") if pay else ""),
+            _csv_safe(pay.get("invoice_number", "") if pay else ""),
+            _csv_safe(pay.get("gq_bank_reference_id", "") if pay else ""),
+            _csv_safe(pay.get("transaction_id", "") if pay else ""),
+            _csv_safe(pay.get("gq_payment_method", "") if pay else ""),
         ])
 
     output.seek(0)
@@ -1050,7 +1033,7 @@ def get_agencies(admin=Depends(get_current_admin), conn=Depends(get_db)):
     rows = execute_query(
         conn,
         """SELECT a.*,
-            COUNT(vr.id) FILTER (WHERE vr.status != 'PENDING_PAYMENT') AS total_requests,
+            COUNT(vr.id) FILTER (WHERE vr.status NOT IN ('PENDING_PAYMENT', 'DRAFT')) AS total_requests,
             COUNT(vr.id) FILTER (WHERE vr.status = 'COMPLETED') AS approved_requests
         FROM agencies a
         LEFT JOIN verification_requests vr ON vr.agency_id = a.id
@@ -1142,7 +1125,7 @@ def get_agency_detail(agency_id: str, admin=Depends(get_current_admin), conn=Dep
     stats = execute_query(
         conn,
         """SELECT
-            COUNT(*) FILTER (WHERE status != 'PENDING_PAYMENT') AS total_requests,
+            COUNT(*) FILTER (WHERE status NOT IN ('PENDING_PAYMENT', 'DRAFT')) AS total_requests,
             COUNT(*) FILTER (WHERE status = 'COMPLETED') AS approved,
             COUNT(*) FILTER (WHERE status = 'REJECTED') AS rejected,
             COUNT(*) FILTER (WHERE status = 'IN_PROCESS') AS in_process,
@@ -1236,11 +1219,13 @@ def get_agency_id_proof(
             while chunk := f.read(8192):
                 yield chunk
 
+    # Force download (attachment) — never inline — so even legacy SVG/HTML files cannot
+    # execute scripts in the admin's browser.
     return StreamingResponse(
         _iter_file(),
-        media_type=attachment.get("mime_type") or "application/octet-stream",
+        media_type="application/octet-stream",
         headers={
-            "Content-Disposition": f'inline; filename="{attachment.get("original_name") or "id_proof"}"',
+            "Content-Disposition": f'attachment; filename="{attachment.get("original_name") or "id_proof"}"',
         },
     )
 
@@ -1289,7 +1274,9 @@ def update_agency(agency_id: str, data: Dict[str, Any] = Body(...), admin=Depend
 
 @router.get("/admins")
 def list_admins(admin=Depends(get_current_admin), conn=Depends(get_db)):
-    """List all admin users."""
+    """List all admin users. Restricted to super_admin only."""
+    if admin.get("role") != "super_admin":
+        raise HTTPException(status_code=403, detail="Only super admins can list admin accounts")
     rows = execute_query(
         conn,
         "SELECT id, username, full_name, email, role, is_active, created_at FROM admin_users ORDER BY created_at DESC",
@@ -1468,7 +1455,7 @@ def get_dashboard_analytics(
     conn=Depends(get_db),
 ):
     """Dashboard analytics with optional date range filter."""
-    date_clause = "AND vr.status != 'PENDING_PAYMENT'"
+    date_clause = "AND vr.status NOT IN ('PENDING_PAYMENT', 'DRAFT')"
     params: list = []
     if from_date:
         date_clause += " AND vr.created_at >= %s"
@@ -1485,7 +1472,7 @@ def get_dashboard_analytics(
             COUNT(*) FILTER (WHERE vr.status = 'COMPLETED') AS approved_requests,
             COUNT(*) FILTER (WHERE vr.status = 'REJECTED') AS rejected_requests,
             COUNT(*) FILTER (WHERE vr.status = 'IN_PROCESS') AS in_process_requests,
-            COALESCE(SUM(vr.amount_payable) FILTER (WHERE vr.status != 'PENDING_PAYMENT'), 0) AS total_revenue
+            COALESCE(SUM(vr.amount_payable) FILTER (WHERE vr.status NOT IN ('PENDING_PAYMENT', 'DRAFT')), 0) AS total_revenue
         FROM verification_requests vr
         WHERE 1=1 {date_clause}""",
         tuple(params),
@@ -1502,7 +1489,7 @@ def get_dashboard_analytics(
         fetch_all=True,
     )
 
-    trend_clause = "AND vr.status != 'PENDING_PAYMENT'"
+    trend_clause = "AND vr.status NOT IN ('PENDING_PAYMENT', 'DRAFT')"
     trend_params: list = []
     if from_date and to_date:
         trend_clause += " AND vr.created_at >= %s AND vr.created_at <= %s::date + interval '1 day'"

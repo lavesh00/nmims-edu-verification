@@ -44,9 +44,6 @@ export const adminApi = {
   forwardForReview: (id: string, data: { admin_ids?: string[]; emails?: string[] }) =>
     api.patch(`/admin/verification-requests/${id}/forward`, data),
 
-  submitReviewerComment: (id: string, comment: string) =>
-    api.patch(`/admin/verification-requests/${id}/reviewer-comment`, { comment }),
-
   uploadDocument: (id: string, formData: FormData) =>
     api.upload(`/admin/verification-requests/${id}/upload-document`, formData),
 
@@ -81,7 +78,6 @@ export const adminApi = {
     const res = await fetch(`${base}/admin/reports/export${q ? `?${q}` : ""}`, {
       headers: {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        "ngrok-skip-browser-warning": "true",
       },
     });
     if (!res.ok) throw new Error("Export failed");

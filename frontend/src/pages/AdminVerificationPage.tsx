@@ -20,9 +20,6 @@ const AdminVerificationPage = () => {
   const [forwardEmail, setForwardEmail] = useState<string>("");
   const [rejectionReason, setRejectionReason] = useState<string>("");
   const [approvalFile, setApprovalFile] = useState<File | null>(null);
-  const [reviewerComment, setReviewerComment] = useState<string>("");
-  const [submittingComment, setSubmittingComment] = useState(false);
-  const { user } = useAuth();
 
   useEffect(() => {
     if (!id) return;
@@ -140,24 +137,6 @@ const AdminVerificationPage = () => {
   const formatDate = (dateStr: string | undefined) => {
     if (!dateStr) return "N/A";
     return sharedFormatDate(dateStr);
-  };
-
-  const handleSubmitComment = async () => {
-    if (!reviewerComment.trim()) {
-      toast({ title: "Empty Comment", description: "Please enter a comment before submitting.", variant: "destructive" });
-      return;
-    }
-    setSubmittingComment(true);
-    try {
-      await adminApi.submitReviewerComment(id!, reviewerComment.trim());
-      toast({ title: "Comment Submitted", description: "Your review comment has been saved." });
-      setReviewerComment("");
-      fetchRequest();
-    } catch (err: any) {
-      toast({ title: "Error", description: err.message || "Failed to submit comment", variant: "destructive" });
-    } finally {
-      setSubmittingComment(false);
-    }
   };
 
   if (loading) {
@@ -391,47 +370,26 @@ const AdminVerificationPage = () => {
           </a>
         )}
 
-        {/* Reviewer Comment Section — shown when request was forwarded */}
-        {request.forwardedToAdminId && (
+        {/* Reviewer Comment Section — shown when request was forwarded to external reviewer */}
+        {request.forwardedTo?.length > 0 && (
           <div className="mb-6">
-            {/* Existing comment — visible to everyone */}
-            {request.reviewerComment && (
-              <div className="form-section border-l-4 border-l-blue-500 bg-blue-50 mb-4">
-                <p className="font-semibold text-blue-800 mb-1">Reviewer Comment</p>
-                <p className="text-sm text-gray-800">{request.reviewerComment}</p>
-                <p className="text-xs text-muted-foreground mt-2">
-                  — {request.reviewerCommentBy || "Reviewer"}
-                  {request.reviewerCommentDate ? `, ${formatDate(request.reviewerCommentDate)}` : ""}
-                </p>
-              </div>
-            )}
-
-            {/* Input — only shown to the assigned reviewer (match by UUID or email) */}
-            {(user?.id === request.forwardedToAdminId ||
-              (user?.email && request.forwardedTo?.includes(user.email))) && (
-              <div className="form-section border-l-4 border-l-primary">
-                <label className="form-label font-semibold">
-                  {request.reviewerComment ? "Update Your Review Comment:" : "Submit Review Comment:"}
-                </label>
-                <textarea
-                  value={reviewerComment}
-                  onChange={(e) => setReviewerComment(e.target.value)}
-                  placeholder="Enter your verification notes, observations, or findings..."
-                  className="form-textarea"
-                  rows={4}
-                />
-                <p className="text-xs text-muted-foreground mt-1">
-                  This comment will be visible to the admin who forwarded this request.
-                </p>
-                <button
-                  onClick={handleSubmitComment}
-                  disabled={submittingComment}
-                  className="btn-primary mt-3"
-                >
-                  {submittingComment ? "Submitting..." : "Submit Comment"}
-                </button>
-              </div>
-            )}
+            <div className="form-section border-l-4 border-l-blue-500 bg-blue-50">
+              <p className="font-semibold text-blue-800 mb-1">
+                Forwarded to: {(request.forwardedTo as string[]).join(", ")}
+              </p>
+              {request.reviewerComment ? (
+                <>
+                  <p className="text-sm font-medium text-blue-700 mt-2 mb-1">Reviewer Comment:</p>
+                  <p className="text-sm text-gray-800">{request.reviewerComment}</p>
+                  <p className="text-xs text-muted-foreground mt-2">
+                    — {request.reviewerCommentBy || "Reviewer"}
+                    {request.reviewerCommentDate ? `, ${formatDate(request.reviewerCommentDate)}` : ""}
+                  </p>
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground mt-1">Awaiting reviewer comment...</p>
+              )}
+            </div>
           </div>
         )}
 
@@ -547,7 +505,7 @@ const AdminVerificationPage = () => {
                   className="form-input"
                 />
                 <p className="text-xs text-muted-foreground mt-2">
-                  Enter the reviewer's email. They will receive a notification, and if they have an admin account with this email, they can add a review comment from their dashboard.
+                  The reviewer will receive an email with a tracking link. They can view the application and submit their comment directly from that link — no account needed.
                 </p>
               </div>
             )}
