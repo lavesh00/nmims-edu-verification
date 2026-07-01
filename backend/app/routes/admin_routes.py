@@ -80,10 +80,10 @@ def get_all_requests(
         params.extend([search_param, search_param, search_param])
 
     if from_date:
-        where_clauses.append("vr.created_at >= %s")
+        where_clauses.append("(vr.created_at AT TIME ZONE 'Asia/Kolkata')::date >= %s::date")
         params.append(from_date)
     if to_date:
-        where_clauses.append("vr.created_at <= %s")
+        where_clauses.append("(vr.created_at AT TIME ZONE 'Asia/Kolkata')::date <= %s::date")
         params.append(to_date)
     if school_id:
         where_clauses.append("vr.school_id = %s")
