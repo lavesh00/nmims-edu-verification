@@ -9,15 +9,18 @@ logger = logging.getLogger(__name__)
 
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/nmims")
 
-# JWT — refuse to start with a weak or missing secret in production
+# JWT — refuse to start with a weak or missing secret in production;
+# in dev, generate a random key per startup so sessions reset but the
+# key is never a publicly known hardcoded string.
 _jwt_secret_env = os.getenv("JWT_SECRET", "")
 _is_dev = os.getenv("ENVIRONMENT", "development").lower() in ("development", "dev", "local")
 if not _jwt_secret_env or len(_jwt_secret_env) < 32:
     if _is_dev:
-        _jwt_secret_env = _jwt_secret_env or "dev-only-insecure-key-min-32-chars!!"
+        _jwt_secret_env = secrets.token_urlsafe(32)
         logger.warning(
-            "JWT_SECRET is missing or weak — using dev fallback. "
-            "Set a strong (>=32 char) JWT_SECRET in .env for production!"
+            "JWT_SECRET is missing or weak — generated a random key for this process. "
+            "All sessions will reset on restart. "
+            "Set a persistent JWT_SECRET in .env to avoid this."
         )
     else:
         raise RuntimeError(
