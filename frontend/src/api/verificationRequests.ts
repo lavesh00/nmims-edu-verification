@@ -13,10 +13,11 @@ export const verificationApi = {
 
   getById: (id: string) => api.get(`/verification-requests/${id}`),
 
-  track: (trackingNumber: string, email: string) =>
-    api.get(
-      `/verification-requests/track?tracking_number=${encodeURIComponent(trackingNumber)}&email=${encodeURIComponent(email)}`
-    ),
+  track: (trackingNumber: string, email: string, forwardToken?: string) => {
+    let qs = `tracking_number=${encodeURIComponent(trackingNumber)}&email=${encodeURIComponent(email)}`;
+    if (forwardToken) qs += `&forward_token=${encodeURIComponent(forwardToken)}`;
+    return api.get(`/verification-requests/track?${qs}`);
+  },
 
   /** Download an attachment as a Blob (cookie auth, no token in URL). */
   downloadAttachment: async (requestId: string, attachmentId: string): Promise<Blob> => {
@@ -33,14 +34,17 @@ export const verificationApi = {
     attachmentId: string,
     trackingNumber: string,
     email: string,
+    forwardToken?: string,
   ): string => {
-    const qs = `tracking_number=${encodeURIComponent(trackingNumber)}&email=${encodeURIComponent(email)}`;
+    let qs = `tracking_number=${encodeURIComponent(trackingNumber)}&email=${encodeURIComponent(email)}`;
+    if (forwardToken) qs += `&forward_token=${encodeURIComponent(forwardToken)}`;
     return `${API_BASE}/verification-requests/${requestId}/attachments/${attachmentId}?${qs}`;
   },
 
   /** Build an invoice URL for the public tracking flow (no JWT, uses tracking creds). */
-  getInvoiceUrlForTracking: (requestId: string, trackingNumber: string, email: string): string => {
-    const qs = `tracking_number=${encodeURIComponent(trackingNumber)}&email=${encodeURIComponent(email)}`;
+  getInvoiceUrlForTracking: (requestId: string, trackingNumber: string, email: string, forwardToken?: string): string => {
+    let qs = `tracking_number=${encodeURIComponent(trackingNumber)}&email=${encodeURIComponent(email)}`;
+    if (forwardToken) qs += `&forward_token=${encodeURIComponent(forwardToken)}`;
     return `${API_BASE}/verification-requests/${requestId}/invoice?${qs}`;
   },
 
@@ -56,11 +60,12 @@ export const verificationApi = {
 
   deleteDraft: (id: string) => api.delete(`/verification-requests/${id}/draft`),
 
-  submitReviewerComment: (trackingNumber: string, email: string, comment: string) => {
+  submitReviewerComment: (trackingNumber: string, email: string, comment: string, forwardToken?: string) => {
     const fd = new FormData();
     fd.append("tracking_number", trackingNumber);
     fd.append("email", email);
     fd.append("comment", comment);
+    if (forwardToken) fd.append("forward_token", forwardToken);
     return api.upload("/verification-requests/reviewer-comment", fd);
   },
 

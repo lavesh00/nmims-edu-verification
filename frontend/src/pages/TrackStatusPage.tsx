@@ -20,9 +20,10 @@ const TrackStatusPage = () => {
     const emailParam = searchParams.get("email");
 
     if (trackingParam && emailParam) {
+      const forwardTokenParam = searchParams.get("forward_token") || undefined;
       // Fetch from API using URL params
       verificationApi
-        .track(trackingParam, emailParam)
+        .track(trackingParam, emailParam, forwardTokenParam)
         .then((result) => {
           setRequest(result);
           // Also cache in sessionStorage for page refreshes
@@ -52,6 +53,8 @@ const TrackStatusPage = () => {
   // Use the email from URL params (works for both students and forwarded reviewers)
   const trackingEmail = searchParams.get("email") || request?.receiverEmail || "";
   const trackingId = searchParams.get("tracking") || request?.trackingNumber || "";
+  // forward_token is included in reviewer email links; required when a token was issued
+  const forwardToken = searchParams.get("forward_token") || "";
 
   // True when the current viewer is a forwarded reviewer (not the applicant)
   const isReviewer = !!(
@@ -69,7 +72,7 @@ const TrackStatusPage = () => {
     }
     setSubmittingComment(true);
     try {
-      const updated = await verificationApi.submitReviewerComment(trackingId, trackingEmail, reviewerComment.trim());
+      const updated = await verificationApi.submitReviewerComment(trackingId, trackingEmail, reviewerComment.trim(), forwardToken);
       setRequest(updated);
       sessionStorage.setItem("trackedRequest", JSON.stringify(updated));
       setReviewerComment("");
@@ -151,7 +154,7 @@ const TrackStatusPage = () => {
             <h3 className="font-semibold mb-3">📄 Tax Invoice / Bill</h3>
             <p className="text-sm text-muted-foreground mb-3">Download your tax invoice for this verification request.</p>
             <a
-              href={verificationApi.getInvoiceUrlForTracking(request.id, trackingId, trackingEmail)}
+              href={verificationApi.getInvoiceUrlForTracking(request.id, trackingId, trackingEmail, forwardToken || undefined)}
               target="_blank"
               rel="noopener noreferrer"
               className="btn-primary btn-sm"
@@ -170,7 +173,7 @@ const TrackStatusPage = () => {
               {(request.approvedDocuments || (request.approvedDocument ? [request.approvedDocument] : [])).map((doc: any, idx: number) => (
                 <a
                   key={doc.id}
-                  href={verificationApi.getAttachmentUrlForTracking(request.id, doc.id, trackingId, trackingEmail)}
+                  href={verificationApi.getAttachmentUrlForTracking(request.id, doc.id, trackingId, trackingEmail, forwardToken || undefined)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn-success btn-sm"
@@ -182,7 +185,7 @@ const TrackStatusPage = () => {
               ))}
               {request.rejectionDocument && (
                 <a
-                  href={verificationApi.getAttachmentUrlForTracking(request.id, request.rejectionDocument.id, trackingId, trackingEmail)}
+                  href={verificationApi.getAttachmentUrlForTracking(request.id, request.rejectionDocument.id, trackingId, trackingEmail, forwardToken || undefined)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn-destructive btn-sm"
@@ -207,6 +210,7 @@ const TrackStatusPage = () => {
                     att.id,
                     trackingId,
                     trackingEmail,
+                    forwardToken || undefined,
                   )}
                   target="_blank"
                   rel="noopener noreferrer"

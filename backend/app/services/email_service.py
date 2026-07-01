@@ -163,12 +163,15 @@ def send_verification_email(to_email: str, name: str, token: str = ""):
     _send_email(to_email, subject, html)
 
 
-def send_forward_email(to_emails: list, student_name: str, tracking_number: str, sender_name: str):
+def send_forward_email(to_emails: list, student_name: str, tracking_number: str, sender_name: str, token_map: dict = None):
     """Send forwarding notification to reviewers with tracking link."""
     subject = f"NMIMS Verification - Application Forwarded for Review ({tracking_number})"
     from urllib.parse import urlencode
     for email in to_emails:
-        query = urlencode({"tracking": tracking_number, "email": email})
+        params = {"tracking": tracking_number, "email": email}
+        if token_map and email in token_map:
+            params["forward_token"] = token_map[email]
+        query = urlencode(params)
         track_url = f"{FRONTEND_URL}/track-status?{query}"
         html = f"""
         <html><body style="font-family: Arial, sans-serif; margin: 20px;">

@@ -289,41 +289,44 @@ def create_public_verification_request(
 def track_verification_request(
     tracking_number: str = Query(...),
     email: str = Query(...),
+    forward_token: Optional[str] = Query(default=None),
     conn=Depends(get_db),
 ):
     """Track a verification request by tracking number and email. No authentication required.
 
     Matches either:
       - receiver_email (the student/applicant email), OR
-      - forwarded_to (reviewer emails from admin forwarding)
+      - forwarded_to (reviewer) — requires forward_token when one was issued (proof of possession).
     """
-    # First try matching by tracking_number + receiver_email (student tracking flow)
+    # Applicant path: tracking_number + receiver_email — no forward_token needed
     req = execute_query(
         conn,
         "SELECT * FROM verification_requests WHERE tracking_number = %s AND receiver_email = %s",
         (tracking_number, email),
         fetch_one=True,
     )
-    # Then try tracking_number + forwarded_to (reviewer tracking flow)
+    if req:
+        return _build_request_out(conn, req)
+
+    # Reviewer path: email must be in forwarded_to AND forward_token must be valid when issued
+    req = execute_query(
+        conn,
+        "SELECT * FROM verification_requests WHERE tracking_number = %s AND %s = ANY(forwarded_to)",
+        (tracking_number, email),
+        fetch_one=True,
+    )
     if not req:
-        req = execute_query(
-            conn,
-            "SELECT * FROM verification_requests WHERE tracking_number = %s AND %s = ANY(forwarded_to)",
-            (tracking_number, email),
-            fetch_one=True,
-        )
-    # Fallback: old forwarded emails used UUID as tracking param — try matching by id
-    if not req:
+        # Fallback: old forwarded emails used UUID as tracking param
         req = execute_query(
             conn,
             "SELECT * FROM verification_requests WHERE id::text = %s AND %s = ANY(forwarded_to)",
             (tracking_number, email),
             fetch_one=True,
         )
-    if not req:
-        raise HTTPException(status_code=404, detail="No verification request found with that tracking number and email")
+    if req and _reviewer_token_ok(conn, str(req["id"]), email, forward_token):
+        return _build_request_out(conn, req)
 
-    return _build_request_out(conn, req)
+    raise HTTPException(status_code=404, detail="No verification request found with that tracking number and email")
 
 
 @router.post("/reviewer-comment")
@@ -331,9 +334,10 @@ def submit_reviewer_comment(
     tracking_number: str = Form(...),
     email: str = Form(...),
     comment: str = Form(...),
+    forward_token: Optional[str] = Form(default=None),
     conn=Depends(get_db),
 ):
-    """Submit a reviewer comment. No JWT required — authenticated via tracking_number + email in forwarded_to."""
+    """Submit a reviewer comment. Authenticated via tracking_number + email + forward_token."""
     req = execute_query(
         conn,
         "SELECT * FROM verification_requests WHERE tracking_number = %s AND %s = ANY(forwarded_to)",
@@ -347,7 +351,7 @@ def submit_reviewer_comment(
             (tracking_number, email),
             fetch_one=True,
         )
-    if not req:
+    if not req or not _reviewer_token_ok(conn, str(req["id"]), email, forward_token):
         raise HTTPException(status_code=403, detail="Not authorized: email not in reviewer list for this request")
 
     now = datetime.now(timezone.utc)
@@ -760,6 +764,25 @@ def get_request(request_id: str, current_user=Depends(get_current_user_or_agency
     return _build_request_out(conn, req)
 
 
+def _reviewer_token_ok(conn, verification_id: str, email: str, forward_token: Optional[str]) -> bool:
+    """Return True if reviewer access is authorized.
+
+    If a forward_token row exists for this (verification_id, email), the caller
+    must supply the matching token (proof-of-possession).  If no row exists yet
+    (old forwards sent before the token system), the email-in-forwarded_to check
+    is used as a backward-compatible fallback.
+    """
+    row = execute_query(
+        conn,
+        "SELECT token FROM forward_tokens WHERE verification_id = %s AND LOWER(email) = LOWER(%s)",
+        (verification_id, email),
+        fetch_one=True,
+    )
+    if row:
+        return forward_token is not None and row["token"] == forward_token
+    return True  # backward compat: no token record → email-only check
+
+
 def _authorize_request_access(
     conn,
     request_id: str,
@@ -767,6 +790,7 @@ def _authorize_request_access(
     token: Optional[str],
     tracking_number: Optional[str],
     email: Optional[str],
+    forward_token: Optional[str] = None,
 ):
     """Authorize access to a verification request. Allowed if any of:
       - Token belongs to an admin.
@@ -816,10 +840,11 @@ def _authorize_request_access(
             # Match receiver_email (student/applicant)
             if (req.get("receiver_email") or "").lower() == email_lower:
                 return req
-            # Match forwarded_to (reviewer emails from admin forwarding)
+            # Match forwarded_to (reviewer) — require forward_token when one was issued
             forwarded = req.get("forwarded_to") or []
             if any((e or "").lower() == email_lower for e in forwarded):
-                return req
+                if _reviewer_token_ok(conn, str(req["id"]), email_lower, forward_token):
+                    return req
 
     raise HTTPException(status_code=401, detail="Not authorized to access this request")
 
@@ -832,6 +857,7 @@ def download_attachment(
     token: Optional[str] = Query(default=None),
     tracking_number: Optional[str] = Query(default=None),
     email: Optional[str] = Query(default=None),
+    forward_token: Optional[str] = Query(default=None),
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     conn=Depends(get_db),
 ):
@@ -853,6 +879,7 @@ def download_attachment(
         token=bearer_token,
         tracking_number=tracking_number,
         email=email,
+        forward_token=forward_token,
     )
 
     file_path = os.path.join(UPLOAD_DIR, att["file_path"])
@@ -873,6 +900,7 @@ def generate_invoice(
     token: Optional[str] = Query(default=None),
     tracking_number: Optional[str] = Query(default=None),
     email: Optional[str] = Query(default=None),
+    forward_token: Optional[str] = Query(default=None),
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     conn=Depends(get_db),
 ):
@@ -884,6 +912,7 @@ def generate_invoice(
         token=bearer_token,
         tracking_number=tracking_number,
         email=email,
+        forward_token=forward_token,
     )
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
     if not req:

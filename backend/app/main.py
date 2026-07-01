@@ -4,6 +4,7 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.middleware.base import BaseHTTPMiddleware
 from slowapi import Limiter
 from slowapi.middleware import SlowAPIMiddleware
 from slowapi.util import get_remote_address
@@ -30,8 +31,22 @@ app = FastAPI(
     version="1.0.0",
 )
 
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'none'; "
+            "frame-ancestors 'none';"
+        )
+        return response
+
+
 app.state.limiter = limiter
 app.add_middleware(SlowAPIMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)
 
 
 @app.exception_handler(RateLimitExceeded)
@@ -68,12 +83,23 @@ os.makedirs(os.path.join(UPLOAD_DIR, "id_proofs"), exist_ok=True)
 
 
 def _run_auto_migrations():
-    """Ensure fee rules have correct amounts (data fix, not schema change).
-    All schema changes are now consolidated in schema.sql."""
+    """Ensure fee rules have correct amounts and forward_tokens table exists."""
     try:
         conn = get_raw_conn()
         try:
             with conn.cursor() as cur:
+                # Create forward_tokens table if it doesn't exist yet
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS forward_tokens (
+                        id SERIAL PRIMARY KEY,
+                        token TEXT NOT NULL UNIQUE,
+                        verification_id UUID NOT NULL,
+                        email TEXT NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_fwd_tokens_vid_email
+                        ON forward_tokens(verification_id, LOWER(email));
+                """)
                 cur.execute("""
                     DO $$
                     BEGIN

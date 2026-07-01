@@ -3,6 +3,7 @@ import os
 import io
 import csv
 import uuid
+import secrets
 import logging
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Body
@@ -757,11 +758,27 @@ def forward_for_review(
     )
     conn.commit()
 
+    # Generate a unique proof-of-possession token per reviewer email and store it.
+    # Only the person who actually received the forwarding email will know this token.
+    token_map: dict = {}
+    for email in email_list:
+        fwd_token = secrets.token_urlsafe(32)
+        execute_query(
+            conn,
+            """INSERT INTO forward_tokens (token, verification_id, email, created_at)
+               VALUES (%s, %s, %s, %s)
+               ON CONFLICT DO NOTHING""",
+            (fwd_token, request_id, email.lower(), now),
+        )
+        token_map[email] = fwd_token
+    conn.commit()
+
     send_forward_email(
         email_list,
         f"{req['first_name']} {req['last_name']}",
         req.get("tracking_number") or request_id,
         admin.get("full_name") or admin.get("username"),
+        token_map=token_map,
     )
 
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
