@@ -380,10 +380,11 @@ const AdminDashboardPage = () => {
                   <label className="form-label">Status</label>
                   <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })} className="form-select">
                     <option value="">All Statuses</option>
-                    <option value="PAYMENT_APPROVED">In Review</option>
-                    <option value="IN_PROCESS">In Process</option>
+                    <option value="PAYMENT_APPROVED">Payment Approved</option>
+                    <option value="IN_PROCESS">In Review</option>
                     <option value="COMPLETED">Completed</option>
                     <option value="REJECTED">Rejected</option>
+                    <option value="PAYMENT_REJECTED">Payment Rejected</option>
                   </select>
                 </div>
               </div>
