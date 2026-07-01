@@ -758,29 +758,20 @@ def forward_for_review(
 
 @router.get("/forwarded-requests")
 def get_forwarded_requests(admin=Depends(get_current_admin), conn=Depends(get_db)):
-    """Get requests forwarded to the current admin (by admin ID or email)."""
-    admin_id = str(admin["id"])
-    admin_email = admin.get("email") or ""
-    if admin_email:
-        rows = execute_query(
-            conn,
-            """SELECT * FROM verification_requests
-               WHERE (forwarded_to_admin_id = %s OR %s = ANY(forwarded_to))
-                 AND status IN ('IN_PROCESS', 'PAYMENT_APPROVED', 'COMPLETED', 'REJECTED')
-               ORDER BY forwarded_date DESC""",
-            (admin_id, admin_email),
-            fetch_all=True,
-        )
-    else:
-        rows = execute_query(
-            conn,
-            """SELECT * FROM verification_requests
-               WHERE forwarded_to_admin_id = %s
-                 AND status IN ('IN_PROCESS', 'PAYMENT_APPROVED', 'COMPLETED', 'REJECTED')
-               ORDER BY forwarded_date DESC""",
-            (admin_id,),
-            fetch_all=True,
-        )
+    """Get all forwarded requests visible to this admin.
+
+    Shows every request that has been forwarded (forwarded_date IS NOT NULL),
+    so the admin who did the forwarding can monitor status and reviewer comments.
+    """
+    rows = execute_query(
+        conn,
+        """SELECT * FROM verification_requests
+           WHERE forwarded_date IS NOT NULL
+             AND forwarded_to IS NOT NULL
+             AND array_length(forwarded_to, 1) > 0
+           ORDER BY forwarded_date DESC""",
+        fetch_all=True,
+    )
     return {"requests": [_build_request_out(conn, r) for r in (rows or [])]}
 
 

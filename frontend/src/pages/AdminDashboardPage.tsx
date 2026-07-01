@@ -118,8 +118,7 @@ const AdminDashboardPage = () => {
     setForwardedLoading(true);
     try {
       const res = await adminApi.getForwardedRequests();
-      const paid = (res.requests || []).filter((r: any) => r.status !== "PENDING_PAYMENT");
-      setForwardedRequests(paid);
+      setForwardedRequests(res.requests || []);
     } catch (err: any) {
       toast({ title: "Error", description: err.message || "Failed to load forwarded requests", variant: "destructive" });
     } finally { setForwardedLoading(false); }
