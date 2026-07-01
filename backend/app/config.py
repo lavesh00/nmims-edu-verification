@@ -28,6 +28,7 @@ if not _jwt_secret_env or len(_jwt_secret_env) < 32:
             "Set JWT_SECRET in your environment or .env file."
         )
 JWT_SECRET = _jwt_secret_env
+IS_DEV = _is_dev  # exported for cookie Secure flag in auth routes
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 JWT_EXPIRATION_HOURS = int(os.getenv("JWT_EXPIRATION_HOURS", "24"))
 UPLOAD_DIR = os.getenv("UPLOAD_DIR", "./uploads")

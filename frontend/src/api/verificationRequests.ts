@@ -1,5 +1,7 @@
 import api from "./client";
 
+const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
+
 export const verificationApi = {
   create: (formData: FormData) => api.upload("/verification-requests", formData),
 
@@ -16,29 +18,30 @@ export const verificationApi = {
       `/verification-requests/track?tracking_number=${encodeURIComponent(trackingNumber)}&email=${encodeURIComponent(email)}`
     ),
 
-  getAttachmentUrl: (requestId: string, attachmentId: string): string => {
-    const base = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
-    const token = localStorage.getItem("authToken");
-    return `${base}/verification-requests/${requestId}/attachments/${attachmentId}${token ? `?token=${token}` : ""}`;
+  /** Download an attachment as a Blob (cookie auth, no token in URL). */
+  downloadAttachment: async (requestId: string, attachmentId: string): Promise<Blob> => {
+    const res = await fetch(`${API_BASE}/verification-requests/${requestId}/attachments/${attachmentId}`, {
+      credentials: "include",
+    });
+    if (!res.ok) throw new Error("Failed to download file");
+    return res.blob();
   },
 
-  /** Build an attachment URL for the public tracking flow (no JWT). */
+  /** Build an attachment URL for the public tracking flow (no JWT, uses tracking creds). */
   getAttachmentUrlForTracking: (
     requestId: string,
     attachmentId: string,
     trackingNumber: string,
     email: string,
   ): string => {
-    const base = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
     const qs = `tracking_number=${encodeURIComponent(trackingNumber)}&email=${encodeURIComponent(email)}`;
-    return `${base}/verification-requests/${requestId}/attachments/${attachmentId}?${qs}`;
+    return `${API_BASE}/verification-requests/${requestId}/attachments/${attachmentId}?${qs}`;
   },
 
-  /** Get invoice URL for a verification request (opens in new tab). */
-  getInvoiceUrl: (requestId: string): string => {
-    const base = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
-    const token = localStorage.getItem("authToken");
-    return `${base}/verification-requests/${requestId}/invoice${token ? `?token=${token}` : ""}`;
+  /** Build an invoice URL for the public tracking flow (no JWT, uses tracking creds). */
+  getInvoiceUrlForTracking: (requestId: string, trackingNumber: string, email: string): string => {
+    const qs = `tracking_number=${encodeURIComponent(trackingNumber)}&email=${encodeURIComponent(email)}`;
+    return `${API_BASE}/verification-requests/${requestId}/invoice?${qs}`;
   },
 
   resubmit: (formData: FormData) => api.upload("/verification-requests/resubmit", formData),
@@ -61,14 +64,10 @@ export const verificationApi = {
     return api.upload("/verification-requests/reviewer-comment", fd);
   },
 
-  /** Fetch invoice HTML as blob for download/print. */
+  /** Download invoice as a Blob (cookie auth, no token in URL). */
   downloadInvoice: async (requestId: string): Promise<Blob> => {
-    const base = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
-    const token = localStorage.getItem("authToken");
-    const res = await fetch(`${base}/verification-requests/${requestId}/invoice`, {
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+    const res = await fetch(`${API_BASE}/verification-requests/${requestId}/invoice`, {
+      credentials: "include",
     });
     if (!res.ok) throw new Error("Failed to generate invoice");
     return res.blob();

@@ -13,14 +13,9 @@ async function request<T = any>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const token = localStorage.getItem("authToken");
   const headers: Record<string, string> = {
     ...(options.headers as Record<string, string>),
   };
-
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
-  }
 
   // Don't set Content-Type for FormData (browser sets it with boundary)
   if (!(options.body instanceof FormData)) {
@@ -30,6 +25,7 @@ async function request<T = any>(
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers,
+    credentials: "include", // send auth_token httpOnly cookie on every request
   });
 
   if (!res.ok) {
@@ -68,11 +64,6 @@ export const api = {
 
   upload: <T = any>(path: string, formData: FormData) =>
     request<T>(path, { method: "POST", body: formData }),
-
-  downloadUrl: (path: string) => {
-    const token = localStorage.getItem("authToken");
-    return `${API_BASE}${path}${token ? `?token=${token}` : ""}`;
-  },
 };
 
 export { ApiError };

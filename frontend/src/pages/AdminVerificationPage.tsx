@@ -48,6 +48,20 @@ const AdminVerificationPage = () => {
     navigate("/");
   };
 
+  const handleDownloadAttachment = async (requestId: string, attachmentId: string, filename: string) => {
+    try {
+      const blob = await verificationApi.downloadAttachment(requestId, attachmentId);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename || "document";
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      toast({ title: "Download Failed", description: err.message || "Could not download file", variant: "destructive" });
+    }
+  };
+
   const handleSubmit = async () => {
     if (!request || !id) return;
 
@@ -331,43 +345,34 @@ const AdminVerificationPage = () => {
         {attachments.length > 0 && (
           <div className="mb-6">
             <h3 className="font-medium mb-2">Submitted Documents:</h3>
-            {attachments.map((att: any) => {
-              const url = verificationApi.getAttachmentUrl(id!, att.id || att.attachmentId);
-              return (
-                <a
-                  key={att.id || att.attachmentId}
-                  href={url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-primary underline mb-2 block hover:opacity-80"
-                >
-                  View {att.originalName || att.fileCategory || "Document"}
-                </a>
-              );
-            })}
+            {attachments.map((att: any) => (
+              <button
+                key={att.id || att.attachmentId}
+                onClick={() => handleDownloadAttachment(id!, att.id || att.attachmentId, att.originalName || att.fileCategory || "document")}
+                className="text-primary underline mb-2 block hover:opacity-80 text-left"
+              >
+                View {att.originalName || att.fileCategory || "Document"}
+              </button>
+            ))}
           </div>
         )}
 
         {/* Fallback: if API returns flat file fields instead of attachments array */}
         {attachments.length === 0 && request.degreeCertificateId && (
-          <a
-            href={verificationApi.getAttachmentUrl(id!, request.degreeCertificateId)}
-            target="_blank"
-            rel="noreferrer"
-            className="text-primary underline mb-2 block hover:opacity-80"
+          <button
+            onClick={() => handleDownloadAttachment(id!, request.degreeCertificateId, "degree-certificate")}
+            className="text-primary underline mb-2 block hover:opacity-80 text-left"
           >
             View Degree Certificate
-          </a>
+          </button>
         )}
         {attachments.length === 0 && request.marksheetId && (
-          <a
-            href={verificationApi.getAttachmentUrl(id!, request.marksheetId)}
-            target="_blank"
-            rel="noreferrer"
-            className="text-primary underline mb-6 block hover:opacity-80"
+          <button
+            onClick={() => handleDownloadAttachment(id!, request.marksheetId, "marksheet")}
+            className="text-primary underline mb-6 block hover:opacity-80 text-left"
           >
             View Marksheet
-          </a>
+          </button>
         )}
 
         {/* Reviewer Comment Section — shown when request was forwarded to external reviewer */}

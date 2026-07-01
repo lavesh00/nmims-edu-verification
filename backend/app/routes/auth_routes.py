@@ -1,7 +1,7 @@
 """Authentication routes."""
 import uuid as _uuid
 from datetime import datetime, timezone, timedelta
-from fastapi import APIRouter, Depends, HTTPException, status, Request, Form, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, status, Request, Response, Form, UploadFile, File
 from pydantic import BaseModel, EmailStr
 from typing import Optional
 import bcrypt as _bcrypt
@@ -21,7 +21,7 @@ from app.database import get_db, execute_query
 from app.auth import create_access_token, get_current_user, get_current_agency, get_current_admin, decode_token
 from app.models.schemas import UserSignup, UserLogin, AdminLogin, AgencyRegister, AgencyLogin, TokenResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from app.config import MAX_FILE_SIZE
+from app.config import MAX_FILE_SIZE, JWT_EXPIRATION_HOURS, IS_DEV
 
 # Allowed extensions for ID proof documents (no HTML/SVG — prevents XSS via inline serving)
 _ALLOWED_ID_PROOF_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png"}
@@ -32,9 +32,22 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 security = HTTPBearer(auto_error=False)
 
 
+def _set_auth_cookie(response: Response, token: str) -> None:
+    """Set the httpOnly auth_token cookie on the response."""
+    response.set_cookie(
+        key="auth_token",
+        value=token,
+        httponly=True,
+        samesite="lax",
+        secure=not IS_DEV,  # HTTPS-only in production
+        max_age=JWT_EXPIRATION_HOURS * 3600,
+        path="/",
+    )
+
+
 @router.post("/signup")
 @limiter.limit("10/minute")
-def signup(request: Request, data: UserSignup, conn=Depends(get_db)):
+def signup(request: Request, response: Response, data: UserSignup, conn=Depends(get_db)):
     """Register a new student user."""
     existing = execute_query(conn, "SELECT id FROM users WHERE email = %s", (data.email,), fetch_one=True)
     if existing:
@@ -51,6 +64,7 @@ def signup(request: Request, data: UserSignup, conn=Depends(get_db)):
     conn.commit()
 
     token = create_access_token({"sub": str(user["id"]), "type": "student", "email": user["email"]})
+    _set_auth_cookie(response, token)
 
     return {
         "access_token": token,
@@ -69,7 +83,7 @@ def signup(request: Request, data: UserSignup, conn=Depends(get_db)):
 
 @router.post("/login")
 @limiter.limit("10/minute")
-def login(request: Request, data: UserLogin, conn=Depends(get_db)):
+def login(request: Request, response: Response, data: UserLogin, conn=Depends(get_db)):
     """Student login."""
     user = execute_query(
         conn,
@@ -81,6 +95,7 @@ def login(request: Request, data: UserLogin, conn=Depends(get_db)):
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
     token = create_access_token({"sub": str(user["id"]), "type": "student", "email": user["email"]})
+    _set_auth_cookie(response, token)
 
     return {
         "access_token": token,
@@ -99,7 +114,7 @@ def login(request: Request, data: UserLogin, conn=Depends(get_db)):
 
 @router.post("/admin/login")
 @limiter.limit("5/minute")
-def admin_login(request: Request, data: AdminLogin, conn=Depends(get_db)):
+def admin_login(request: Request, response: Response, data: AdminLogin, conn=Depends(get_db)):
     """Admin login."""
     admin = execute_query(
         conn,
@@ -111,6 +126,7 @@ def admin_login(request: Request, data: AdminLogin, conn=Depends(get_db)):
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
     token = create_access_token({"sub": str(admin["id"]), "type": "admin", "username": admin["username"]})
+    _set_auth_cookie(response, token)
 
     return {
         "access_token": token,
@@ -224,7 +240,7 @@ def agency_register(
 
 @router.post("/agency/login")
 @limiter.limit("10/minute")
-def agency_login(request: Request, data: AgencyLogin, conn=Depends(get_db)):
+def agency_login(request: Request, response: Response, data: AgencyLogin, conn=Depends(get_db)):
     """Agency login - only works if admin has approved."""
     agency = execute_query(
         conn,
@@ -249,6 +265,7 @@ def agency_login(request: Request, data: AgencyLogin, conn=Depends(get_db)):
         "type": "agency",
         "email": agency["contact_email"],
     })
+    _set_auth_cookie(response, token)
 
     return {
         "access_token": token,
@@ -266,15 +283,24 @@ def agency_login(request: Request, data: AgencyLogin, conn=Depends(get_db)):
     }
 
 
+@router.post("/logout")
+def logout(response: Response):
+    """Clear the auth_token cookie to end the session."""
+    response.delete_cookie(key="auth_token", path="/", samesite="lax")
+    return {"message": "Logged out"}
+
+
 @router.get("/me")
 def get_me(
+    request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security),
     conn=Depends(get_db),
 ):
     """Get current user profile based on token type."""
-    if credentials is None:
+    token = credentials.credentials if credentials else request.cookies.get("auth_token")
+    if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    payload = decode_token(credentials.credentials)
+    payload = decode_token(token)
     user_type = payload.get("type")
     uid = payload.get("sub")
 

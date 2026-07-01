@@ -5,7 +5,7 @@ import uuid
 import string
 import random
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form, Query
 from fastapi.responses import FileResponse, StreamingResponse
 from typing import Optional
 from reportlab.lib.pagesizes import letter
@@ -828,13 +828,14 @@ def _authorize_request_access(
 def download_attachment(
     request_id: str,
     attachment_id: str,
+    request: Request,
     token: Optional[str] = Query(default=None),
     tracking_number: Optional[str] = Query(default=None),
     email: Optional[str] = Query(default=None),
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     conn=Depends(get_db),
 ):
-    """Download an attachment. Authorized via JWT (header or ?token=) or tracking creds."""
+    """Download an attachment. Authorized via JWT (header, cookie, or ?token=) or tracking creds."""
     # Strict binding — no fallback that drops verification_id.
     att = execute_query(
         conn,
@@ -845,7 +846,7 @@ def download_attachment(
     if not att:
         raise HTTPException(status_code=404, detail="Attachment not found")
 
-    bearer_token = credentials.credentials if credentials else token
+    bearer_token = credentials.credentials if credentials else (request.cookies.get("auth_token") or token)
     _authorize_request_access(
         conn,
         request_id,
@@ -868,6 +869,7 @@ def download_attachment(
 @router.get("/{request_id}/invoice")
 def generate_invoice(
     request_id: str,
+    request: Request,
     token: Optional[str] = Query(default=None),
     tracking_number: Optional[str] = Query(default=None),
     email: Optional[str] = Query(default=None),
@@ -875,7 +877,7 @@ def generate_invoice(
     conn=Depends(get_db),
 ):
     """Generate a formal PDF invoice for a verification request. Requires ownership proof."""
-    bearer_token = credentials.credentials if credentials else token
+    bearer_token = credentials.credentials if credentials else (request.cookies.get("auth_token") or token)
     _authorize_request_access(
         conn,
         request_id,

@@ -70,6 +70,8 @@ export const authApi = {
 
   getMe: () => api.get("/auth/me"),
 
+  logout: () => api.post("/auth/logout"),
+
   forgotPassword: (email: string) =>
     api.post("/auth/forgot-password", { email }),
 

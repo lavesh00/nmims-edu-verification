@@ -154,6 +154,25 @@ const AdminDashboardPage = () => {
     navigate("/");
   };
 
+  const handleDownloadIdProof = async (agencyId: string, idProofId: string, filename: string) => {
+    try {
+      const base = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
+      const res = await fetch(`${base}/admin/agencies/${agencyId}/id-proof/${idProofId}`, {
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error("Download failed");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename || "id-proof";
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      toast({ title: "Download Failed", description: err.message || "Could not download file", variant: "destructive" });
+    }
+  };
+
   const formatDate = sharedFormatDate;
 
   // Agency actions
@@ -748,14 +767,12 @@ const AdminDashboardPage = () => {
                               {selectedAgency.idProof ? (
                                 <div className="flex items-center gap-3 mt-2">
                                   <span className="text-sm text-muted-foreground">{selectedAgency.idProof.originalName} ({(selectedAgency.idProof.fileSize / 1024).toFixed(1)} KB)</span>
-                                  <a
-                                    href={`${import.meta.env.VITE_API_URL || "http://localhost:8000/api"}/admin/agencies/${selectedAgency.id}/id-proof/${selectedAgency.idProof.id}?token=${localStorage.getItem("authToken") || ""}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
+                                  <button
+                                    onClick={() => handleDownloadIdProof(selectedAgency.id, selectedAgency.idProof.id, selectedAgency.idProof.originalName || "id-proof")}
                                     className="btn-primary btn-sm"
                                   >
                                     View / Download
-                                  </a>
+                                  </button>
                                 </div>
                               ) : (
                                 <p className="text-sm text-muted-foreground mt-1">No ID proof uploaded</p>

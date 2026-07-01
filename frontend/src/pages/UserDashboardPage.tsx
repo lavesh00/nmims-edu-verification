@@ -42,6 +42,20 @@ const UserDashboardPage = () => {
     navigate("/");
   };
 
+  const handleDownloadAttachment = async (requestId: string, attachmentId: string, filename: string) => {
+    try {
+      const blob = await verificationApi.downloadAttachment(requestId, attachmentId);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename || "document";
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      toast({ title: "Download Failed", description: err.message || "Could not download file", variant: "destructive" });
+    }
+  };
+
   const handleDownloadInvoice = async (requestId: string) => {
     try {
       const blob = await verificationApi.downloadInvoice(requestId);
@@ -112,23 +126,19 @@ const UserDashboardPage = () => {
                     <td>{formatDate(req.createdAt)}</td>
                     <td>
                       {req.approvedDocument ? (
-                        <a
-                          href={verificationApi.getAttachmentUrl(req.id, req.approvedDocument.id)}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                        <button
+                          onClick={() => handleDownloadAttachment(req.id, req.approvedDocument.id, req.approvedDocument.originalName || "confirmation")}
                           className="text-success underline hover:opacity-80 font-medium text-xs"
                         >
                           Confirmation
-                        </a>
+                        </button>
                       ) : req.rejectionDocument ? (
-                        <a
-                          href={verificationApi.getAttachmentUrl(req.id, req.rejectionDocument.id)}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                        <button
+                          onClick={() => handleDownloadAttachment(req.id, req.rejectionDocument.id, req.rejectionDocument.originalName || "rejection")}
                           className="text-destructive underline hover:opacity-80 font-medium text-xs"
                         >
                           Rejection
-                        </a>
+                        </button>
                       ) : (
                         <span className="text-muted-foreground text-xs">Pending</span>
                       )}

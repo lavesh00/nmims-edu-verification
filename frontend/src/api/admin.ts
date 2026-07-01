@@ -74,11 +74,8 @@ export const adminApi = {
     const q = qs.toString();
 
     const base = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
-    const token = localStorage.getItem("authToken");
     const res = await fetch(`${base}/admin/reports/export${q ? `?${q}` : ""}`, {
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      credentials: "include",
     });
     if (!res.ok) throw new Error("Export failed");
     return res.blob();

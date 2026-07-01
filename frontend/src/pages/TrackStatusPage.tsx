@@ -151,7 +151,7 @@ const TrackStatusPage = () => {
             <h3 className="font-semibold mb-3">📄 Tax Invoice / Bill</h3>
             <p className="text-sm text-muted-foreground mb-3">Download your tax invoice for this verification request.</p>
             <a
-              href={verificationApi.getInvoiceUrl(request.id)}
+              href={verificationApi.getInvoiceUrlForTracking(request.id, trackingId, trackingEmail)}
               target="_blank"
               rel="noopener noreferrer"
               className="btn-primary btn-sm"
@@ -170,7 +170,7 @@ const TrackStatusPage = () => {
               {(request.approvedDocuments || (request.approvedDocument ? [request.approvedDocument] : [])).map((doc: any, idx: number) => (
                 <a
                   key={doc.id}
-                  href={verificationApi.getAttachmentUrl(request.id, doc.id)}
+                  href={verificationApi.getAttachmentUrlForTracking(request.id, doc.id, trackingId, trackingEmail)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn-success btn-sm"
@@ -182,7 +182,7 @@ const TrackStatusPage = () => {
               ))}
               {request.rejectionDocument && (
                 <a
-                  href={verificationApi.getAttachmentUrl(request.id, request.rejectionDocument.id)}
+                  href={verificationApi.getAttachmentUrlForTracking(request.id, request.rejectionDocument.id, trackingId, trackingEmail)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn-destructive btn-sm"

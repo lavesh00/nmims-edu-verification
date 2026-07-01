@@ -20,7 +20,6 @@ interface User {
 
 interface AuthContextType {
   user: User | null;
-  token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
@@ -41,33 +40,27 @@ const AuthContext = createContext<AuthContextType | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(
-    localStorage.getItem("authToken")
-  );
   const [isLoading, setIsLoading] = useState(true);
 
-  const setAuth = useCallback((tokenValue: string, userData: any) => {
-    localStorage.setItem("authToken", tokenValue);
-    setToken(tokenValue);
+  const setAuth = useCallback((_token: string, userData: any) => {
+    // Token lives in the httpOnly cookie set by the server — no localStorage needed.
     setUser(userData);
   }, []);
 
-  const logout = useCallback(() => {
-    localStorage.removeItem("authToken");
-    setToken(null);
+  const logout = useCallback(async () => {
+    try {
+      await authApi.logout();
+    } catch {
+      // ignore network errors on logout
+    }
     setUser(null);
   }, []);
 
-  // Check token validity on mount
+  // On mount, call /me — the auth_token cookie authenticates it automatically.
   useEffect(() => {
-    const checkAuth = async () => {
-      const savedToken = localStorage.getItem("authToken");
-      if (!savedToken) {
-        setIsLoading(false);
-        return;
-      }
-      try {
-        const res = await authApi.getMe();
+    authApi
+      .getMe()
+      .then((res) => {
         setUser({
           id: res.id,
           email: res.email || res.contactEmail,
@@ -84,18 +77,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           phone: res.phone,
           role: res.role,
         });
-      } catch (err: any) {
-        // Only clear the token if the server explicitly rejected it (401).
-        // Network errors (Render cold-start, timeout, etc.) should NOT log the user out.
-        const status = err?.response?.status ?? err?.status;
-        if (status === 401) {
-          localStorage.removeItem("authToken");
-          setToken(null);
-        }
-      }
-      setIsLoading(false);
-    };
-    checkAuth();
+      })
+      .catch(() => {
+        // 401 = no valid session — stay logged out, don't crash
+        setUser(null);
+      })
+      .finally(() => setIsLoading(false));
   }, []);
 
   const login = async (email: string, password: string) => {
@@ -166,7 +153,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     <AuthContext.Provider
       value={{
         user,
-        token,
         isAuthenticated: !!user,
         isLoading,
         login,

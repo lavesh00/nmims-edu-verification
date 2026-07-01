@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from jose import jwt, JWTError
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from app.config import JWT_SECRET, JWT_ALGORITHM, JWT_EXPIRATION_HOURS
 from app.database import get_db, execute_query
@@ -25,14 +25,36 @@ def decode_token(token: str) -> dict:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token")
 
 
+def get_optional_token(
+    request: Request,
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+) -> Optional[str]:
+    """Extract JWT from Authorization: Bearer header or auth_token cookie. Returns None if neither."""
+    if credentials:
+        return credentials.credentials
+    return request.cookies.get("auth_token")
+
+
+def _require_token(
+    request: Request,
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+) -> str:
+    token = credentials.credentials if credentials else request.cookies.get("auth_token")
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return token
+
+
 def get_current_user(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     conn=Depends(get_db),
 ):
-    """Returns current student user from JWT token."""
-    if credentials is None:
+    """Returns current student user from JWT token or auth_token cookie."""
+    token = credentials.credentials if credentials else request.cookies.get("auth_token")
+    if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    payload = decode_token(credentials.credentials)
+    payload = decode_token(token)
     user_type = payload.get("type")
     user_id = payload.get("sub")
     if user_type != "student" or not user_id:
@@ -44,13 +66,15 @@ def get_current_user(
 
 
 def get_current_admin(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     conn=Depends(get_db),
 ):
-    """Returns current admin user from JWT token."""
-    if credentials is None:
+    """Returns current admin user from JWT token or auth_token cookie."""
+    token = credentials.credentials if credentials else request.cookies.get("auth_token")
+    if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    payload = decode_token(credentials.credentials)
+    payload = decode_token(token)
     user_type = payload.get("type")
     user_id = payload.get("sub")
     if user_type != "admin" or not user_id:
@@ -62,13 +86,15 @@ def get_current_admin(
 
 
 def get_current_agency(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     conn=Depends(get_db),
 ):
-    """Returns current agency from JWT token."""
-    if credentials is None:
+    """Returns current agency from JWT token or auth_token cookie."""
+    token = credentials.credentials if credentials else request.cookies.get("auth_token")
+    if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    payload = decode_token(credentials.credentials)
+    payload = decode_token(token)
     user_type = payload.get("type")
     agency_id = payload.get("sub")
     if user_type != "agency" or not agency_id:
@@ -80,13 +106,15 @@ def get_current_agency(
 
 
 def get_current_user_or_agency(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     conn=Depends(get_db),
 ):
-    """Returns either a student user or an agency from JWT. Used for shared endpoints."""
-    if credentials is None:
+    """Returns either a student user or an agency from JWT or cookie. Used for shared endpoints."""
+    token = credentials.credentials if credentials else request.cookies.get("auth_token")
+    if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    payload = decode_token(credentials.credentials)
+    payload = decode_token(token)
     user_type = payload.get("type")
     uid = payload.get("sub")
 
@@ -105,15 +133,17 @@ def get_current_user_or_agency(
 
 
 def get_current_principal(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     conn=Depends(get_db),
 ):
     """Returns the authenticated principal (student, agency, or admin) and lets the
     caller perform the appropriate ownership check. Use when an endpoint should be
     callable by a request's owner OR an admin."""
-    if credentials is None:
+    token = credentials.credentials if credentials else request.cookies.get("auth_token")
+    if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    payload = decode_token(credentials.credentials)
+    payload = decode_token(token)
     user_type = payload.get("type")
     uid = payload.get("sub")
 
