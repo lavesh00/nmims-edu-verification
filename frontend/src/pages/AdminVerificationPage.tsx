@@ -22,12 +22,19 @@ const AdminVerificationPage = () => {
   const [approvalFile, setApprovalFile] = useState<File | null>(null);
   const [reviewerComment, setReviewerComment] = useState<string>("");
   const [submittingComment, setSubmittingComment] = useState(false);
+  const [adminList, setAdminList] = useState<any[]>([]);
   const { user } = useAuth();
 
   useEffect(() => {
     if (!id) return;
     fetchRequest();
   }, [id]);
+
+  useEffect(() => {
+    if (action === "forward" && adminList.length === 0) {
+      adminApi.getAdmins().then((res: any) => setAdminList(res.admins || [])).catch(() => {});
+    }
+  }, [action]);
 
   const fetchRequest = async () => {
     setLoading(true);
@@ -533,19 +540,24 @@ const AdminVerificationPage = () => {
               </div>
             )}
 
-            {/* Forward - Free text email field */}
+            {/* Forward - Admin dropdown */}
             {action === "forward" && (
               <div className="form-section border-l-4 border-l-primary">
-                <label className="form-label">Enter Email to Forward To:</label>
-                <input
-                  type="email"
+                <label className="form-label">Select Reviewer Admin:</label>
+                <select
                   value={forwardEmail}
                   onChange={(e) => setForwardEmail(e.target.value)}
-                  placeholder="reviewer@example.com"
-                  className="form-input"
-                />
+                  className="form-select"
+                >
+                  <option value="">— Select an admin —</option>
+                  {adminList.filter((a) => a.id !== user?.id).map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.fullName || a.username}{a.email ? ` (${a.email})` : ""}
+                    </option>
+                  ))}
+                </select>
                 <p className="text-xs text-muted-foreground mt-2">
-                  Enter any email address (school team, admin, etc.). They will receive a tracking link to view all application details.
+                  The selected admin will see this request in their Forwarded Requests tab and can add a reviewer comment.
                 </p>
               </div>
             )}

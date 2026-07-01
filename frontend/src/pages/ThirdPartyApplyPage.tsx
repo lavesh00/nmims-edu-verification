@@ -24,6 +24,7 @@ const ThirdPartyApplyPage = () => {
   const [createdRequestId, setCreatedRequestId] = useState<string | null>(null);
   const [draftRestored, setDraftRestored] = useState(false);
   const [draftId, setDraftId] = useState<string | null>(null);
+  const [draftAttachments, setDraftAttachments] = useState<{ fileCategory: string; originalName: string }[]>([]);
 
   // Master data
   const [schools, setSchools] = useState<School[]>([]);
@@ -181,13 +182,23 @@ const ThirdPartyApplyPage = () => {
       return;
     }
 
+    const hasExistingDocs = draftAttachments.length > 0;
+    const hasNewDocs = !!(degreeCertFile || marksheetFile);
+    if (!hasExistingDocs && !hasNewDocs) {
+      toast({
+        title: "Documents Required",
+        description: "Please upload at least one document (Degree Certificate or Marksheet) before proceeding.",
+        variant: "destructive",
+      });
+      return;
+    }
+
     setShowPaymentModal(true);
   };
 
   const handlePaymentSuccess = async () => {
     setSubmitting(true);
     try {
-      // Build FormData
       const fd = new FormData();
       fd.append("first_name", formData.firstName);
       fd.append("last_name", formData.lastName);
@@ -202,34 +213,29 @@ const ThirdPartyApplyPage = () => {
       fd.append("contact_number", formData.contactNumber);
       fd.append("receiver_email", formData.receiverEmail);
       fd.append("request_type", feeType === "urgent" ? "Urgent" : "Regular");
-      fd.append("requester_type", "third_party");
+      if (degreeCertFile) fd.append("degree_certificate", degreeCertFile);
+      if (marksheetFile) fd.append("marksheet", marksheetFile);
 
-      if (degreeCertFile) {
-        fd.append("degree_certificate", degreeCertFile);
+      let verificationId: string;
+      if (draftId) {
+        // Convert existing draft → PENDING_PAYMENT (preserves tracking number + existing docs)
+        const submitRes = await verificationApi.submitDraft(draftId, fd);
+        verificationId = submitRes.id;
+      } else {
+        fd.append("requester_type", "third_party");
+        const createRes = await verificationApi.create(fd);
+        verificationId = createRes.id || createRes.verificationId;
       }
-      if (marksheetFile) {
-        fd.append("marksheet", marksheetFile);
-      }
-
-      // Create verification request
-      const createRes = await verificationApi.create(fd);
-      const verificationId = createRes.id || createRes.verificationId;
       setCreatedRequestId(verificationId);
 
-      // Initiate GrayQuest payment and redirect
-      const paymentRes = await paymentApi.initiate({
-        verificationId,
-      });
+      const paymentRes = await paymentApi.initiate({ verificationId });
 
       toast({
         title: "Redirecting to Payment",
         description: "You will be redirected to the payment gateway...",
       });
 
-      // Store request ID so PaymentSuccessPage can pass it to resolve-gq
       sessionStorage.setItem("submittedRequestId", verificationId);
-
-      // Clear draft and redirect to GrayQuest payment page
       localStorage.removeItem("thirdPartyDraft");
       window.location.href = paymentRes.redirect_url;
     } catch (err: any) {
@@ -301,6 +307,12 @@ const ThirdPartyApplyPage = () => {
           contactNumber: d.contactNumber || "",
           receiverEmail: d.receiverEmail || "",
         });
+        if (d.attachments && d.attachments.length > 0) {
+          setDraftAttachments(d.attachments.map((a: any) => ({
+            fileCategory: a.fileCategory,
+            originalName: a.originalName,
+          })));
+        }
         if (d.yearOfPassing) {
           setRecordType(Number(d.yearOfPassing) < 2014 ? "old" : "new");
         }
@@ -554,12 +566,21 @@ const ThirdPartyApplyPage = () => {
 
             {/* FILE UPLOAD */}
             <div className="form-section">
-              <h3 className="font-semibold mb-4">
-                Upload Documents
-              </h3>
+              <h3 className="font-semibold mb-4">Upload Documents *</h3>
+              {draftAttachments.length > 0 && (
+                <div className="mb-3 p-3 bg-green-50 border border-green-200 rounded text-sm text-green-800">
+                  <p className="font-medium mb-1">Documents already saved in this draft:</p>
+                  <ul className="list-disc list-inside space-y-0.5">
+                    {draftAttachments.map((a, i) => (
+                      <li key={i}>{a.originalName} <span className="text-green-600">({a.fileCategory === "degree_certificate" ? "Degree Certificate" : "Marksheet"})</span></li>
+                    ))}
+                  </ul>
+                  <p className="mt-1 text-xs text-green-700">You can upload new files below to replace them, or leave empty to keep existing ones.</p>
+                </div>
+              )}
               <div className="grid md:grid-cols-2 gap-4">
                 <div>
-                  <label className="form-label">Degree Certificate</label>
+                  <label className="form-label">Degree Certificate {draftAttachments.some(a => a.fileCategory === "degree_certificate") ? "(already uploaded — replace?)" : "*"}</label>
                   <input
                     type="file"
                     className="form-input"
@@ -568,7 +589,7 @@ const ThirdPartyApplyPage = () => {
                   />
                 </div>
                 <div>
-                  <label className="form-label">Marksheet</label>
+                  <label className="form-label">Marksheet {draftAttachments.some(a => a.fileCategory === "marksheet") ? "(already uploaded — replace?)" : "*"}</label>
                   <input
                     type="file"
                     className="form-input"

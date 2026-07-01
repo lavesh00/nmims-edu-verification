@@ -335,21 +335,29 @@ def create_verification_request(
     user_id = str(current_user["id"]) if current_user["type"] == "student" else None
     agency_id = str(current_user["id"]) if current_user["type"] == "agency" else None
 
+    # Generate unique tracking number
+    tracking_number = _generate_tracking_number()
+    for _ in range(10):
+        existing = execute_query(conn, "SELECT id FROM verification_requests WHERE tracking_number = %s", (tracking_number,), fetch_one=True)
+        if not existing:
+            break
+        tracking_number = _generate_tracking_number()
+
     # Insert request
     req = execute_query(
         conn,
         """INSERT INTO verification_requests (
-               requester_type, user_id, agency_id,
+               tracking_number, requester_type, user_id, agency_id,
                first_name, last_name, student_number,
                school_id, campus_id, programme_id,
                stream, semester, year_of_passing, cgpa,
                contact_number, receiver_email,
                request_type, base_amount, gst_amount, amount_payable,
                application_status, status
-           ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'Pending','PENDING_PAYMENT')
+           ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'Pending','PENDING_PAYMENT')
            RETURNING *""",
         (
-            requester_type, user_id, agency_id,
+            tracking_number, requester_type, user_id, agency_id,
             first_name, last_name, student_number,
             school_id, campus_id, programme_id,
             stream, semester, year_of_passing, cgpa,
@@ -562,6 +570,88 @@ def update_draft(
            VALUES (%s,'degree_certificate',%s,%s,%s,%s,%s,'agency',%s)""",
             (request_id, meta["original_name"], meta["stored_name"], meta["mime_type"], meta["file_size"], meta["file_path"], agency_id))
 
+    if marksheet and marksheet.filename:
+        meta = _save_file(marksheet, "marksheets")
+        execute_query(conn, """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)
+           VALUES (%s,'marksheet',%s,%s,%s,%s,%s,'agency',%s)""",
+            (request_id, meta["original_name"], meta["stored_name"], meta["mime_type"], meta["file_size"], meta["file_path"], agency_id))
+
+    conn.commit()
+    req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
+    return _build_request_out(conn, req)
+
+
+@router.patch("/{request_id}/submit-draft")
+def submit_draft(
+    request_id: str,
+    first_name: Optional[str] = Form(None),
+    last_name: Optional[str] = Form(None),
+    student_number: Optional[str] = Form(None),
+    school_id: Optional[int] = Form(None),
+    campus_id: Optional[int] = Form(None),
+    programme_id: Optional[int] = Form(None),
+    stream: Optional[str] = Form(None),
+    semester: Optional[str] = Form(None),
+    year_of_passing: Optional[str] = Form(None),
+    cgpa: Optional[str] = Form(None),
+    contact_number: Optional[str] = Form(None),
+    receiver_email: Optional[str] = Form(None),
+    request_type: str = Form("Regular"),
+    degree_certificate: Optional[UploadFile] = File(None),
+    marksheet: Optional[UploadFile] = File(None),
+    current_user=Depends(get_current_user_or_agency),
+    conn=Depends(get_db),
+):
+    """Convert a DRAFT into a PENDING_PAYMENT request (agency submits for payment)."""
+    from fastapi import HTTPException as _HTTPException
+    if current_user["type"] != "agency":
+        raise _HTTPException(status_code=403, detail="Only agencies can submit drafts")
+
+    existing = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s AND agency_id = %s AND status = 'DRAFT'",
+        (request_id, str(current_user["id"])), fetch_one=True)
+    if not existing:
+        raise _HTTPException(status_code=404, detail="Draft not found")
+
+    now = datetime.now(timezone.utc)
+    yr = year_of_passing or existing.get("year_of_passing")
+    rt = request_type or existing.get("request_type", "Regular")
+    fee = {"base_amount": float(existing.get("base_amount") or 0),
+           "gst_amount": float(existing.get("gst_amount") or 0),
+           "amount_payable": float(existing.get("amount_payable") or 0)}
+    if yr:
+        try:
+            fee = calculate_fee(conn, yr, rt)
+        except Exception:
+            pass
+
+    execute_query(conn, """
+        UPDATE verification_requests SET
+            first_name=%s, last_name=%s, student_number=%s,
+            school_id=%s, campus_id=%s, programme_id=%s,
+            stream=%s, semester=%s, year_of_passing=%s, cgpa=%s,
+            contact_number=%s, receiver_email=%s,
+            request_type=%s, base_amount=%s, gst_amount=%s, amount_payable=%s,
+            status='PENDING_PAYMENT', application_status='Pending', updated_at=%s
+        WHERE id=%s""",
+        (first_name or existing["first_name"], last_name or existing["last_name"],
+         student_number or existing["student_number"],
+         school_id if school_id is not None else existing.get("school_id"),
+         campus_id if campus_id is not None else existing.get("campus_id"),
+         programme_id if programme_id is not None else existing.get("programme_id"),
+         stream if stream is not None else existing.get("stream"),
+         semester if semester is not None else existing.get("semester"),
+         yr, cgpa if cgpa is not None else existing.get("cgpa"),
+         contact_number or existing.get("contact_number"),
+         receiver_email or existing.get("receiver_email"),
+         rt, fee["base_amount"], fee["gst_amount"], fee["amount_payable"],
+         now, request_id))
+
+    agency_id = str(current_user["id"])
+    if degree_certificate and degree_certificate.filename:
+        meta = _save_file(degree_certificate, "degree_certificates")
+        execute_query(conn, """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)
+           VALUES (%s,'degree_certificate',%s,%s,%s,%s,%s,'agency',%s)""",
+            (request_id, meta["original_name"], meta["stored_name"], meta["mime_type"], meta["file_size"], meta["file_path"], agency_id))
     if marksheet and marksheet.filename:
         meta = _save_file(marksheet, "marksheets")
         execute_query(conn, """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)

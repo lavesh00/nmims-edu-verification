@@ -49,6 +49,8 @@ export const verificationApi = {
 
   updateDraft: (id: string, formData: FormData) => api.patch(`/verification-requests/${id}/draft`, formData),
 
+  submitDraft: (id: string, formData: FormData) => api.patch(`/verification-requests/${id}/submit-draft`, formData),
+
   deleteDraft: (id: string) => api.delete(`/verification-requests/${id}/draft`),
 
   /** Fetch invoice HTML as blob for download/print. */
