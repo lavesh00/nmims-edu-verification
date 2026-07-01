@@ -7,6 +7,7 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 -- 1. MASTER DATA TABLES
 -- ============================================================
 
+DROP TABLE IF EXISTS forward_tokens CASCADE;
 DROP TABLE IF EXISTS payment_webhook_logs CASCADE;
 DROP TABLE IF EXISTS payments CASCADE;
 DROP TABLE IF EXISTS attachments CASCADE;
@@ -240,7 +241,21 @@ CREATE TABLE payment_webhook_logs (
 );
 
 -- ============================================================
--- 10. INDEXES
+-- 10. REVIEWER FORWARD TOKENS
+-- ============================================================
+
+CREATE TABLE forward_tokens (
+    id              SERIAL PRIMARY KEY,
+    token           TEXT NOT NULL UNIQUE,
+    verification_id UUID NOT NULL REFERENCES verification_requests(id) ON DELETE CASCADE,
+    email           TEXT NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_fwd_tokens_vid_email ON forward_tokens(verification_id, LOWER(email));
+
+-- ============================================================
+-- 11. INDEXES
 -- ============================================================
 
 -- Verification requests

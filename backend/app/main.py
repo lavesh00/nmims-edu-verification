@@ -83,23 +83,11 @@ os.makedirs(os.path.join(UPLOAD_DIR, "id_proofs"), exist_ok=True)
 
 
 def _run_auto_migrations():
-    """Ensure fee rules have correct amounts and forward_tokens table exists."""
+    """Ensure fee rules have correct amounts."""
     try:
         conn = get_raw_conn()
         try:
             with conn.cursor() as cur:
-                # Create forward_tokens table if it doesn't exist yet
-                cur.execute("""
-                    CREATE TABLE IF NOT EXISTS forward_tokens (
-                        id SERIAL PRIMARY KEY,
-                        token TEXT NOT NULL UNIQUE,
-                        verification_id UUID NOT NULL,
-                        email TEXT NOT NULL,
-                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                    );
-                    CREATE INDEX IF NOT EXISTS idx_fwd_tokens_vid_email
-                        ON forward_tokens(verification_id, LOWER(email));
-                """)
                 cur.execute("""
                     DO $$
                     BEGIN
