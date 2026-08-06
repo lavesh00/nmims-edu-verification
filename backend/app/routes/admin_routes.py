@@ -29,9 +29,8 @@ class _BcryptHelper:
 
 bcrypt = _BcryptHelper()
 
-from fastapi.security import HTTPAuthorizationCredentials
 from app.database import get_db, execute_query
-from app.auth import get_current_admin, decode_token, security
+from app.auth import get_current_admin
 from app.models.schemas import RejectRequest, ForwardRequest, AgencyReject, AdminCreate
 from app.services.email_service import (
     send_rejection_email, send_approval_email, send_forward_email
@@ -39,6 +38,8 @@ from app.services.email_service import (
 from app.config import UPLOAD_DIR, FRONTEND_URL, MAX_FILE_SIZE
 
 _ALLOWED_ADMIN_DOC_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx"}
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -438,9 +439,13 @@ async def approve_verification(request_id: str, document: UploadFile = File(None
             tracking_number=req.get("tracking_number") or "",
         )
         conn.commit()
+    except HTTPException:
+        conn.rollback()
+        raise
     except Exception as e:
         conn.rollback()
-        raise HTTPException(status_code=500, detail=f"Approval operation failed: {str(e)}")
+        logger.exception("Approval operation failed for request_id=%s", request_id)
+        raise HTTPException(status_code=500, detail=f"Approval operation failed: {e}")
 
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
     return _build_request_out(conn, req)
@@ -701,9 +706,13 @@ def reject_verification(
             tracking_number=req.get("tracking_number") or "",
         )
         conn.commit()
+    except HTTPException:
+        conn.rollback()
+        raise
     except Exception as e:
         conn.rollback()
-        raise HTTPException(status_code=500, detail=f"Rejection operation failed: {str(e)}")
+        logger.exception("Rejection operation failed for request_id=%s", request_id)
+        raise HTTPException(status_code=500, detail=f"Rejection operation failed: {e}")
 
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
     return _build_request_out(conn, req)
@@ -1194,30 +1203,10 @@ def get_agency_detail(agency_id: str, admin=Depends(get_current_admin), conn=Dep
 def get_agency_id_proof(
     agency_id: str,
     attachment_id: str,
-    token: Optional[str] = Query(default=None),
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    admin=Depends(get_current_admin),
     conn=Depends(get_db),
 ):
-    """Serve an agency's ID proof attachment file. Admin-only.
-
-    Accepts the JWT in either the Authorization header (preferred) or a
-    `?token=` query parameter so that plain `<a href>` browser links work.
-    """
-    bearer = credentials.credentials if credentials else token
-    if not bearer:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    payload = decode_token(bearer)
-    if payload.get("type") != "admin":
-        raise HTTPException(status_code=403, detail="Admin access required")
-    admin_row = execute_query(
-        conn,
-        "SELECT id FROM admin_users WHERE id = %s AND is_active = TRUE",
-        (payload.get("sub"),),
-        fetch_one=True,
-    )
-    if not admin_row:
-        raise HTTPException(status_code=401, detail="Admin not found")
-
+    """Serve an agency's ID proof attachment file. Admin-only."""
     attachment = execute_query(
         conn,
         "SELECT * FROM attachments WHERE id = %s AND agency_id = %s AND file_category = 'id_proof'",
