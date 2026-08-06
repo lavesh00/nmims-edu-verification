@@ -127,23 +127,26 @@ def _create_gq_payment(conn, req: dict, customer_first: str, customer_last: str,
     student_id = req.get("student_number") or verification_id[:16]
 
     # Call GrayQuest API
-    gq_resp = create_payment_order(
-        verification_id=verification_id,
-        reference_id=ref_id,
-        amount_rupees=amount,
-        student_id=student_id,
-        student_first_name=req["first_name"],
-        student_last_name=req["last_name"],
-        customer_first_name=customer_first,
-        customer_last_name=customer_last,
-        customer_email=customer_email,
-        customer_mobile=customer_mobile,
-        programme_name=req.get("programme_name") or "",
-        school_name=req.get("school_name") or "",
-        campus_name=req.get("campus_name") or "",
-        year_of_passing=req.get("year_of_passing") or "",
-        request_type=req.get("request_type") or "Regular",
-    )
+    try:
+        gq_resp = create_payment_order(
+            verification_id=verification_id,
+            reference_id=ref_id,
+            amount_rupees=amount,
+            student_id=student_id,
+            student_first_name=req["first_name"],
+            student_last_name=req["last_name"],
+            customer_first_name=customer_first,
+            customer_last_name=customer_last,
+            customer_email=customer_email,
+            customer_mobile=customer_mobile,
+            programme_name=req.get("programme_name") or "",
+            school_name=req.get("school_name") or "",
+            campus_name=req.get("campus_name") or "",
+            year_of_passing=req.get("year_of_passing") or "",
+            request_type=req.get("request_type") or "Regular",
+        )
+    except RuntimeError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
     redirect_url = gq_resp.get("data", {}).get("redirection_url", "")
     if not redirect_url:

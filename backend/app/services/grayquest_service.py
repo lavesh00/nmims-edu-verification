@@ -46,15 +46,21 @@ def _sanitize_name(name: str) -> str:
 
 
 def _sanitize_mobile(mobile: str) -> str:
-    """Clean mobile number to digits only, ensure 10 digits for Indian numbers."""
+    """Clean mobile number to digits only, ensure a valid 10-digit Indian number.
+
+    Raises ValueError if no valid number can be derived — callers must surface
+    this as a clear validation error rather than silently sending a fake
+    number to the gateway (which GrayQuest rejects anyway).
+    """
     digits = re.sub(r"\D", "", mobile)
     # Remove leading country code (91) if present and number is > 10 digits
     if len(digits) > 10 and digits.startswith("91"):
         digits = digits[2:]
-    # If still not 10 digits, pad or truncate
     if len(digits) > 10:
         digits = digits[-10:]
-    return digits if len(digits) >= 10 else "9999999999"
+    if len(digits) != 10 or digits[0] not in "6789":
+        raise ValueError(f"Invalid mobile number: {mobile!r}")
+    return digits
 
 
 def generate_reference_id(verification_id: str) -> str:
@@ -98,7 +104,13 @@ def create_payment_order(
     student_last_name = _sanitize_name(student_last_name)
     customer_first_name = _sanitize_name(customer_first_name)
     customer_last_name = _sanitize_name(customer_last_name)
-    customer_mobile = _sanitize_mobile(customer_mobile)
+    try:
+        customer_mobile = _sanitize_mobile(customer_mobile)
+    except ValueError:
+        raise RuntimeError(
+            "A valid 10-digit mobile number is required to proceed with payment. "
+            "Please update the contact number on the request and try again."
+        )
 
     payload = {
         "student_id": student_id,
