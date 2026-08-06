@@ -18,6 +18,7 @@ const PaymentSuccessPage = () => {
 
   const [status, setStatus] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const storedEmail = sessionStorage.getItem("trackingEmail") || "";
 
   useEffect(() => {
     const hasOurParams = ref && vid;
@@ -84,8 +85,14 @@ const PaymentSuccessPage = () => {
               </div>
               <h1 className="text-2xl font-bold mb-2">Payment Successful!</h1>
               <p className="text-muted-foreground mb-6">
-                Your verification fee has been received. A tracking link has been sent to{" "}
-                <strong>{status.email}</strong>.
+                Your verification fee has been received. A tracking link has been sent
+                {storedEmail ? (
+                  <>
+                    {" "}to <strong>{storedEmail}</strong>.
+                  </>
+                ) : (
+                  " to your registered email address."
+                )}
               </p>
 
               <div className="bg-muted p-4 rounded mb-6 space-y-2 text-left">
@@ -116,12 +123,14 @@ const PaymentSuccessPage = () => {
               </div>
 
               <div className="flex gap-3 justify-center">
-                <button
-                  onClick={() => navigate(`/track-status?tracking=${encodeURIComponent(status.trackingNumber)}&email=${encodeURIComponent(status.email)}`)}
-                  className="btn-primary"
-                >
-                  Track Application
-                </button>
+                {storedEmail && (
+                  <button
+                    onClick={() => navigate(`/track-status?tracking=${encodeURIComponent(status.trackingNumber)}&email=${encodeURIComponent(storedEmail)}`)}
+                    className="btn-primary"
+                  >
+                    Track Application
+                  </button>
+                )}
                 <button onClick={() => navigate("/")} className="btn-secondary">Back to Home</button>
               </div>
             </>

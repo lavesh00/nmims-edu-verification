@@ -236,6 +236,7 @@ const ThirdPartyApplyPage = () => {
       });
 
       sessionStorage.setItem("submittedRequestId", verificationId);
+      if (formData.receiverEmail) sessionStorage.setItem("trackingEmail", formData.receiverEmail);
       localStorage.removeItem("thirdPartyDraft");
       window.location.href = paymentRes.redirect_url;
     } catch (err: any) {
