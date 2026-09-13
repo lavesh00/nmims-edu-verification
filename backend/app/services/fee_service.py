@@ -12,8 +12,10 @@ def calculate_fee(conn, year_of_passing: str, request_type: str) -> dict:
     if request_type.lower() == "government":
         return {"base_amount": 0, "gst_amount": 0, "amount_payable": 0}
 
-    # Handle "Pursuing" case
-    if year_of_passing.lower() == "pursuing":
+    # "Pursuing" means a currently-enrolled (existing) student, not yet an
+    # alumnus — GST applies only to alumni/outgoing students.
+    is_existing_student = year_of_passing.lower() == "pursuing"
+    if is_existing_student:
         years_ago = 0
     else:
         try:
@@ -50,10 +52,12 @@ def calculate_fee(conn, year_of_passing: str, request_type: str) -> dict:
         )
 
     if not rule:
-        return {"base_amount": 2000, "gst_amount": 360, "amount_payable": 2360}
+        base_amount = 2000.0
+        gst_amount = 0.0 if is_existing_student else 360.0
+        return {"base_amount": base_amount, "gst_amount": gst_amount, "amount_payable": base_amount + gst_amount}
 
     base_amount = float(rule["base_amount"])
-    gst_pct = float(rule["gst_percentage"])
+    gst_pct = 0.0 if is_existing_student else float(rule["gst_percentage"])
     gst_amount = round(base_amount * gst_pct / 100, 2)
     amount_payable = round(base_amount + gst_amount, 2)
 

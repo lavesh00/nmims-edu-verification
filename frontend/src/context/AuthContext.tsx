@@ -11,6 +11,7 @@ interface User {
   userType: "student" | "agency" | "admin";
   companyName?: string;
   legalName?: string;
+  agencyType?: string;
   contactFirstName?: string;
   contactLastName?: string;
   contactEmail?: string;
@@ -71,6 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           userType: res.userType,
           companyName: res.companyName || res.legalName,
           legalName: res.legalName,
+          agencyType: res.agencyType,
           contactFirstName: res.contactFirstName,
           contactLastName: res.contactLastName,
           contactEmail: res.contactEmail,
@@ -122,6 +124,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       contactEmail: u.contactEmail,
       companyName: u.companyName || u.legalName,
       legalName: u.legalName,
+      agencyType: u.agencyType,
       userType: "agency",
     });
   };

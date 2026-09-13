@@ -166,6 +166,7 @@ CREATE TABLE verification_requests (
     forwarded_to            TEXT[],
     forwarded_to_admin_id   UUID REFERENCES admin_users(id),
     forwarded_date          TIMESTAMPTZ,
+    forward_reason          TEXT,
     reviewer_comment        TEXT,
     reviewer_comment_by     TEXT,
     reviewer_comment_date   TIMESTAMPTZ,

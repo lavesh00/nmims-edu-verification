@@ -18,6 +18,7 @@ from typing import Optional
 
 from app.database import get_db, execute_query
 from app.auth import get_current_user_or_agency
+from app.config import FRONTEND_URL
 from app.services.grayquest_service import (
     create_payment_order,
     generate_reference_id,
@@ -125,6 +126,35 @@ def _create_gq_payment(conn, req: dict, customer_first: str, customer_last: str,
 
     ref_id = generate_reference_id(verification_id)
     student_id = req.get("student_number") or verification_id[:16]
+
+    # Government-exempt requests (amount_payable = 0) skip the payment
+    # gateway entirely — mark as paid locally and move straight to review.
+    if amount <= 0:
+        now = datetime.now(timezone.utc)
+        payment = execute_query(
+            conn,
+            """INSERT INTO payments
+               (verification_id, amount, payment_method, payment_status,
+                gq_reference_id, paid_at)
+               VALUES (%s, 0, 'Government Exemption', 'completed', %s, %s)
+               RETURNING *""",
+            (verification_id, ref_id, now),
+            fetch_one=True,
+        )
+        execute_query(
+            conn,
+            """UPDATE verification_requests SET
+                status = 'PAYMENT_APPROVED', application_status = 'Payment Approved',
+                updated_at = %s WHERE id = %s""",
+            (now, verification_id),
+        )
+        conn.commit()
+        _send_tracking_email_if_success(verification_id, 0.0, conn)
+        return {
+            "payment_id": str(payment["id"]),
+            "redirect_url": f"{FRONTEND_URL}/payment-success?ref={ref_id}&vid={verification_id}",
+            "reference_id": ref_id,
+        }
 
     # Call GrayQuest API
     try:

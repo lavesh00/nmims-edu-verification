@@ -18,6 +18,7 @@ const AdminVerificationPage = () => {
   const [submitting, setSubmitting] = useState(false);
   const [action, setAction] = useState<"approved" | "not-approved" | "forward" | null>(null);
   const [forwardEmail, setForwardEmail] = useState<string>("");
+  const [forwardRemark, setForwardRemark] = useState<string>("");
   const [rejectionReason, setRejectionReason] = useState<string>("");
   const [approvalFile, setApprovalFile] = useState<File | null>(null);
 
@@ -128,7 +129,17 @@ const AdminVerificationPage = () => {
           return;
         }
 
-        await adminApi.forwardForReview(id, { emails: [forwardEmail.trim()] });
+        if (!forwardRemark.trim()) {
+          toast({
+            title: "Missing Remark",
+            description: "Please explain why this request is being forwarded.",
+            variant: "destructive",
+          });
+          setSubmitting(false);
+          return;
+        }
+
+        await adminApi.forwardForReview(id, { emails: [forwardEmail.trim()], remark: forwardRemark.trim() });
 
         toast({
           title: "Forwarded for Review",
@@ -511,6 +522,18 @@ const AdminVerificationPage = () => {
                 />
                 <p className="text-xs text-muted-foreground mt-2">
                   The reviewer will receive an email with a tracking link. They can view the application and submit their comment directly from that link — no account needed.
+                </p>
+
+                <label className="form-label mt-4">Reason for Forwarding:</label>
+                <textarea
+                  value={forwardRemark}
+                  onChange={(e) => setForwardRemark(e.target.value)}
+                  placeholder="Explain why this request is being forwarded for review..."
+                  className="form-textarea"
+                  rows={3}
+                />
+                <p className="text-xs text-muted-foreground mt-2">
+                  This remark is included in the reviewer's email and stays attached to the request for future reference.
                 </p>
               </div>
             )}

@@ -25,12 +25,16 @@ def get_campuses(school_id: Optional[int] = Query(None), conn=Depends(get_db)):
                FROM campuses c
                JOIN school_campuses sc ON sc.campus_id = c.id
                WHERE sc.school_id = %s
-               ORDER BY c.name""",
+               ORDER BY (c.name = 'Unknown / Campus Not Known'), c.name""",
             (school_id,),
             fetch_all=True,
         )
     else:
-        rows = execute_query(conn, "SELECT id, name FROM campuses ORDER BY name", fetch_all=True)
+        rows = execute_query(
+            conn,
+            "SELECT id, name FROM campuses ORDER BY (name = 'Unknown / Campus Not Known'), name",
+            fetch_all=True,
+        )
     return {"campuses": [{"id": r["id"], "name": r["name"]} for r in rows]}
 
 
@@ -111,6 +115,15 @@ def create_school(data: Dict[str, Any] = Body(...), admin=Depends(get_current_ad
     if existing:
         raise HTTPException(status_code=400, detail="School code already exists")
     row = execute_query(conn, "INSERT INTO schools (code, full_name) VALUES (%s, %s) RETURNING id, code, full_name", (code, full_name), fetch_one=True)
+    # Link the "Unknown / Campus Not Known" sentinel campus so applicants who
+    # don't know their campus can still select it for this new school.
+    execute_query(
+        conn,
+        """INSERT INTO school_campuses (school_id, campus_id)
+           SELECT %s, c.id FROM campuses c WHERE c.name = 'Unknown / Campus Not Known'
+           ON CONFLICT (school_id, campus_id) DO NOTHING""",
+        (row["id"],),
+    )
     conn.commit()
     return {"id": row["id"], "code": row["code"], "fullName": row["full_name"]}
 

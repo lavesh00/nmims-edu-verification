@@ -761,9 +761,10 @@ def forward_for_review(
         conn,
         """UPDATE verification_requests
            SET status = 'IN_PROCESS', application_status = 'In Review',
-               forwarded_to = %s, forwarded_to_admin_id = %s, forwarded_date = %s, updated_at = %s
+               forwarded_to = %s, forwarded_to_admin_id = %s, forwarded_date = %s,
+               forward_reason = %s, updated_at = %s
            WHERE id = %s""",
-        (email_list, admin_id_to_forward, now, now, request_id),
+        (email_list, admin_id_to_forward, now, data.remark, now, request_id),
     )
     conn.commit()
 
@@ -788,6 +789,7 @@ def forward_for_review(
         req.get("tracking_number") or request_id,
         admin.get("full_name") or admin.get("username"),
         token_map=token_map,
+        remark=data.remark,
     )
 
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)

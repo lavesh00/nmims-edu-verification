@@ -23,8 +23,27 @@ from app.config import UPLOAD_DIR, MAX_FILE_SIZE
 # Allowed file extensions for applicant document uploads
 _ALLOWED_DOC_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx"}
 
-# request_type values that non-admin callers may supply; "Government" is admin-only
+# request_type values that non-admin callers may supply; "Government" is
+# never client-supplied — it is applied automatically for agencies whose
+# registered agency_type is "Government Body" (see _resolve_request_type).
 _ALLOWED_PUBLIC_REQUEST_TYPES = {"Regular", "Urgent"}
+_GOVERNMENT_AGENCY_TYPE = "government body"
+
+
+def _resolve_request_type(current_user: dict, request_type: str) -> str:
+    """Validate a client-supplied request_type, overriding it with 'Government'
+    when the caller is an approved government agency (fee-exempt).
+
+    Never trusts the client to self-declare 'Government' — that is determined
+    solely from the agency's own registration record.
+    """
+    if current_user.get("type") == "agency":
+        agency_type = (current_user.get("data", {}).get("agency_type") or "").strip().lower()
+        if agency_type == _GOVERNMENT_AGENCY_TYPE:
+            return "Government"
+    if request_type not in _ALLOWED_PUBLIC_REQUEST_TYPES:
+        raise HTTPException(status_code=400, detail="Invalid request_type. Allowed: Regular, Urgent")
+    return request_type
 
 
 def _generate_tracking_number() -> str:
@@ -178,6 +197,7 @@ def _build_request_out(conn, req: dict) -> dict:
         "forwardedTo": req.get("forwarded_to"),
         "forwardedToAdminId": str(req["forwarded_to_admin_id"]) if req.get("forwarded_to_admin_id") else None,
         "forwardedDate": str(req["forwarded_date"]) if req.get("forwarded_date") else None,
+        "forwardReason": req.get("forward_reason"),
         "createdAt": str(req["created_at"]) if req.get("created_at") else None,
         "updatedAt": str(req["updated_at"]) if req.get("updated_at") else None,
         "attachments": att_list,
@@ -390,8 +410,7 @@ def create_verification_request(
     conn=Depends(get_db),
 ):
     """Create a new verification request with file uploads."""
-    if request_type not in _ALLOWED_PUBLIC_REQUEST_TYPES:
-        raise HTTPException(status_code=400, detail="Invalid request_type. Allowed: Regular, Urgent")
+    request_type = _resolve_request_type(current_user, request_type)
     # Calculate fee
     fee = calculate_fee(conn, year_of_passing, request_type)
 
@@ -508,8 +527,7 @@ def save_draft(
     agency_id = str(current_user["id"])
     tracking_number = _generate_tracking_number()
 
-    if request_type not in _ALLOWED_PUBLIC_REQUEST_TYPES:
-        raise HTTPException(status_code=400, detail="Invalid request_type. Allowed: Regular, Urgent")
+    request_type = _resolve_request_type(current_user, request_type)
     base_amount = gst_amount = amount_payable = 0.0
     if year_of_passing:
         try:
@@ -604,8 +622,7 @@ def update_draft(
     if not existing:
         raise _HTTPException(status_code=404, detail="Draft not found")
 
-    if request_type not in _ALLOWED_PUBLIC_REQUEST_TYPES:
-        raise HTTPException(status_code=400, detail="Invalid request_type. Allowed: Regular, Urgent")
+    request_type = _resolve_request_type(current_user, request_type)
     now = datetime.now(timezone.utc)
     base_amount = gst_amount = amount_payable = float(existing.get("base_amount") or 0)
     if year_of_passing:
@@ -682,9 +699,7 @@ def submit_draft(
 
     now = datetime.now(timezone.utc)
     yr = year_of_passing or existing.get("year_of_passing")
-    rt = request_type or existing.get("request_type", "Regular")
-    if rt not in _ALLOWED_PUBLIC_REQUEST_TYPES:
-        raise HTTPException(status_code=400, detail="Invalid request_type. Allowed: Regular, Urgent")
+    rt = _resolve_request_type(current_user, request_type or existing.get("request_type", "Regular"))
     fee = {"base_amount": float(existing.get("base_amount") or 0),
            "gst_amount": float(existing.get("gst_amount") or 0),
            "amount_payable": float(existing.get("amount_payable") or 0)}

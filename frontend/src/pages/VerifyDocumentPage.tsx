@@ -243,12 +243,18 @@ const VerifyDocumentPage = () => {
 
           {/* Amount Payable */}
           <div>
-            <label className="form-label">Total Amount to Pay (including GST)</label>
+            <label className="form-label">Total Amount to Pay</label>
             <div className="flex items-end gap-4">
               <div className="w-48 form-input bg-muted">
                 <span className="text-sm font-medium">{feeData.amount_payable > 0 ? `Rs. ${feeData.amount_payable}/-` : "--"}</span>
               </div>
-              <span className="text-sm text-muted-foreground">(including 18% GST)</span>
+              <span className="text-sm text-muted-foreground">
+                {feeData.gst_amount > 0
+                  ? "(including 18% GST)"
+                  : yearOfPassing === "Pursuing"
+                    ? "(GST not applicable for currently enrolled students)"
+                    : ""}
+              </span>
             </div>
           </div>
 

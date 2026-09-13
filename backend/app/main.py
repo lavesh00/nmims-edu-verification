@@ -98,6 +98,20 @@ def _run_auto_migrations():
                         UPDATE fee_rules SET base_amount = 10000.00 WHERE request_type = 'Urgent' AND base_amount != 10000.00;
                     END $$;
                 """)
+                cur.execute("ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS forward_reason TEXT;")
+                # "Unknown / Campus Not Known" — a real sentinel campus row,
+                # linked to every school, so applicants who don't know their
+                # campus can still submit a request.
+                cur.execute(
+                    "INSERT INTO campuses (name) VALUES ('Unknown / Campus Not Known') "
+                    "ON CONFLICT (name) DO NOTHING;"
+                )
+                cur.execute("""
+                    INSERT INTO school_campuses (school_id, campus_id)
+                    SELECT s.id, c.id FROM schools s, campuses c
+                    WHERE c.name = 'Unknown / Campus Not Known'
+                    ON CONFLICT (school_id, campus_id) DO NOTHING;
+                """)
             conn.commit()
             logger.info("Auto-migrations completed successfully.")
         except Exception as e:

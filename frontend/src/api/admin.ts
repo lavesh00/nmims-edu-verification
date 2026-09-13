@@ -41,7 +41,7 @@ export const adminApi = {
       rejection_reason: reason,
     }),
 
-  forwardForReview: (id: string, data: { admin_ids?: string[]; emails?: string[] }) =>
+  forwardForReview: (id: string, data: { admin_ids?: string[]; emails?: string[]; remark: string }) =>
     api.patch(`/admin/verification-requests/${id}/forward`, data),
 
   uploadDocument: (id: string, formData: FormData) =>

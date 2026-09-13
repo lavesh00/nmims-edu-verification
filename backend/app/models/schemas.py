@@ -194,6 +194,7 @@ class RejectRequest(BaseModel):
 
 class ForwardRequest(BaseModel):
     emails: List[str]
+    remark: str = Field(..., min_length=1)
 
 
 class AgencyReject(BaseModel):

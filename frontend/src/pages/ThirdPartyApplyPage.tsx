@@ -14,7 +14,8 @@ const years = Array.from({ length: 30 }, (_, i) => new Date().getFullYear() - i)
 const ThirdPartyApplyPage = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { logout } = useAuth();
+  const { logout, user } = useAuth();
+  const isGovernmentAgency = (user?.agencyType || "").trim().toLowerCase() === "government body";
 
   const [recordType, setRecordType] = useState<"new" | "old" | null>(null);
   const [feeType, setFeeType] = useState<"regular" | "urgent">("regular");
@@ -128,6 +129,10 @@ const ThirdPartyApplyPage = () => {
 
   // Calculate fee when year or fee type changes
   useEffect(() => {
+    if (isGovernmentAgency) {
+      setFeeData({ base_amount: 0, gst_amount: 0, amount_payable: 0 });
+      return;
+    }
     if (!formData.yearOfPassing) {
       setFeeData({ base_amount: 0, gst_amount: 0, amount_payable: 0 });
       return;
@@ -146,7 +151,7 @@ const ThirdPartyApplyPage = () => {
       }
     };
     calcFee();
-  }, [formData.yearOfPassing, feeType]);
+  }, [formData.yearOfPassing, feeType, isGovernmentAgency]);
 
   const handleChange = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -607,42 +612,51 @@ const ThirdPartyApplyPage = () => {
                 Fee & Payment
               </h3>
 
-              <div className="flex gap-6 mb-4">
-                <label className="flex items-center gap-2">
-                  <input
-                    type="radio"
-                    checked={feeType === "regular"}
-                    onChange={() => setFeeType("regular")}
-                  />
-                  <span>Regular</span>
-                </label>
-
-                <label className="flex items-center gap-2">
-                  <input
-                    type="radio"
-                    checked={feeType === "urgent"}
-                    onChange={() => setFeeType("urgent")}
-                  />
-                  <span>Urgent <span className="text-muted-foreground text-sm">(with extra charges)</span></span>
-                </label>
-              </div>
-
-              <div className="bg-muted p-4 border border-border">
-                <div className="flex justify-between text-sm">
-                  <span>Base Fee</span>
-                  <span>{"\u20B9"}{feeData.base_amount}</span>
+              {isGovernmentAgency ? (
+                <div className="bg-green-50 border border-green-300 p-4 rounded text-sm">
+                  This agency is registered as a <strong>Government Body</strong> \u2014 the verification fee is waived.
+                  This request will skip the payment gateway and go directly for review.
                 </div>
+              ) : (
+                <>
+                  <div className="flex gap-6 mb-4">
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="radio"
+                        checked={feeType === "regular"}
+                        onChange={() => setFeeType("regular")}
+                      />
+                      <span>Regular</span>
+                    </label>
 
-                <div className="flex justify-between text-sm mt-1">
-                  <span>GST (18%)</span>
-                  <span>{"\u20B9"}{feeData.gst_amount.toFixed(2)}</span>
-                </div>
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="radio"
+                        checked={feeType === "urgent"}
+                        onChange={() => setFeeType("urgent")}
+                      />
+                      <span>Urgent <span className="text-muted-foreground text-sm">(with extra charges)</span></span>
+                    </label>
+                  </div>
 
-                <div className="flex justify-between font-semibold mt-2 border-t pt-2">
-                  <span>Total Payable</span>
-                  <span>{"\u20B9"}{feeData.amount_payable.toFixed(2)}</span>
-                </div>
-              </div>
+                  <div className="bg-muted p-4 border border-border">
+                    <div className="flex justify-between text-sm">
+                      <span>Base Fee</span>
+                      <span>{"\u20B9"}{feeData.base_amount}</span>
+                    </div>
+
+                    <div className="flex justify-between text-sm mt-1">
+                      <span>GST {feeData.gst_amount > 0 ? "(18%)" : "(not applicable \u2014 currently enrolled)"}</span>
+                      <span>{"\u20B9"}{feeData.gst_amount.toFixed(2)}</span>
+                    </div>
+
+                    <div className="flex justify-between font-semibold mt-2 border-t pt-2">
+                      <span>Total Payable</span>
+                      <span>{"\u20B9"}{feeData.amount_payable.toFixed(2)}</span>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="flex flex-wrap gap-3 mt-6">

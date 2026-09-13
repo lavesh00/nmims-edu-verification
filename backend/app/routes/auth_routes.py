@@ -274,6 +274,7 @@ def agency_login(request: Request, response: Response, data: AgencyLogin, conn=D
         "user": {
             "id": str(agency["id"]),
             "legalName": agency["legal_name"],
+            "agencyType": agency.get("agency_type"),
             "contactFirstName": agency["contact_first_name"],
             "contactLastName": agency["contact_last_name"],
             "contactEmail": agency["contact_email"],

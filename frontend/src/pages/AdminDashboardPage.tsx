@@ -492,6 +492,7 @@ const AdminDashboardPage = () => {
                       <th>SAP No.</th>
                       <th>School</th>
                       <th>Programme</th>
+                      <th>Reason</th>
                       <th>Status</th>
                       <th>Action</th>
                     </tr>
@@ -505,6 +506,7 @@ const AdminDashboardPage = () => {
                         <td>{req.studentNumber}</td>
                         <td>{req.schoolName || "-"}</td>
                         <td>{req.programmeName || "-"}</td>
+                        <td className="max-w-xs truncate" title={req.forwardReason || ""}>{req.forwardReason || "-"}</td>
                         <td><StatusBadge status={req.status} /></td>
                         <td>
                           <button onClick={() => navigate(`/admin/verification/${req.id}`)} className="btn-primary btn-sm">View/Process</button>
