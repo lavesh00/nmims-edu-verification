@@ -3,8 +3,8 @@ from datetime import datetime
 from app.database import execute_query
 
 
-def calculate_fee(conn, year_of_passing: str, request_type: str) -> dict:
-    """Calculate fee based on year of passing and request type.
+def calculate_fee(conn, year_of_passing: str, request_type: str, requester_type: str = "student") -> dict:
+    """Calculate fee based on year of passing, request type, and who is requesting.
 
     Returns dict with base_amount, gst_amount, amount_payable.
     """
@@ -13,8 +13,10 @@ def calculate_fee(conn, year_of_passing: str, request_type: str) -> dict:
         return {"base_amount": 0, "gst_amount": 0, "amount_payable": 0}
 
     # "Pursuing" means a currently-enrolled (existing) student, not yet an
-    # alumnus — GST applies only to alumni/outgoing students.
-    is_existing_student = year_of_passing.lower() == "pursuing"
+    # alumnus — GST applies only to alumni/outgoing students. This exemption
+    # is for direct student submissions only; agency/third-party requests
+    # always pay full GST regardless of the candidate's enrollment status.
+    is_existing_student = requester_type == "student" and year_of_passing.lower() == "pursuing"
     if is_existing_student:
         years_ago = 0
     else:

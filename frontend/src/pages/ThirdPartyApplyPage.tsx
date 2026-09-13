@@ -140,7 +140,7 @@ const ThirdPartyApplyPage = () => {
     const calcFee = async () => {
       try {
         const requestType = feeType === "urgent" ? "urgent" : "regular";
-        const res = await masterApi.calculateFee(formData.yearOfPassing, requestType);
+        const res = await masterApi.calculateFee(formData.yearOfPassing, requestType, "agency");
         setFeeData(res);
       } catch (err: any) {
         toast({

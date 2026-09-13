@@ -45,9 +45,10 @@ export const masterApi = {
 
   calculateFee: (
     yearOfPassing: string,
-    requestType: string
+    requestType: string,
+    requesterType: "student" | "agency" = "student"
   ): Promise<FeeCalculation> =>
     api.get(
-      `/master/calculate-fee?year_of_passing=${encodeURIComponent(yearOfPassing)}&request_type=${encodeURIComponent(requestType)}`
+      `/master/calculate-fee?year_of_passing=${encodeURIComponent(yearOfPassing)}&request_type=${encodeURIComponent(requestType)}&requester_type=${encodeURIComponent(requesterType)}`
     ),
 };

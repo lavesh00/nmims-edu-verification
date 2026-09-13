@@ -235,8 +235,8 @@ def create_public_verification_request(
     """Create a verification request without authentication (anonymous student submission)."""
     if request_type not in _ALLOWED_PUBLIC_REQUEST_TYPES:
         raise HTTPException(status_code=400, detail="Invalid request_type. Allowed: Regular, Urgent")
-    # Calculate fee
-    fee = calculate_fee(conn, year_of_passing, request_type)
+    # Calculate fee — always a direct student submission on this endpoint
+    fee = calculate_fee(conn, year_of_passing, request_type, requester_type="student")
 
     # Generate unique tracking number
     tracking_number = _generate_tracking_number()
@@ -411,8 +411,9 @@ def create_verification_request(
 ):
     """Create a new verification request with file uploads."""
     request_type = _resolve_request_type(current_user, request_type)
-    # Calculate fee
-    fee = calculate_fee(conn, year_of_passing, request_type)
+    # Calculate fee — the "Pursuing" GST exemption applies only when a
+    # student is submitting for themselves, never for agency submissions.
+    fee = calculate_fee(conn, year_of_passing, request_type, requester_type=current_user["type"])
 
     # Determine user/agency IDs
     user_id = str(current_user["id"]) if current_user["type"] == "student" else None
@@ -531,7 +532,7 @@ def save_draft(
     base_amount = gst_amount = amount_payable = 0.0
     if year_of_passing:
         try:
-            fee = calculate_fee(conn, year_of_passing, request_type)
+            fee = calculate_fee(conn, year_of_passing, request_type, requester_type="agency")
             base_amount, gst_amount, amount_payable = fee["base_amount"], fee["gst_amount"], fee["amount_payable"]
         except Exception:
             pass
@@ -627,7 +628,7 @@ def update_draft(
     base_amount = gst_amount = amount_payable = float(existing.get("base_amount") or 0)
     if year_of_passing:
         try:
-            fee = calculate_fee(conn, year_of_passing, request_type)
+            fee = calculate_fee(conn, year_of_passing, request_type, requester_type="agency")
             base_amount, gst_amount, amount_payable = fee["base_amount"], fee["gst_amount"], fee["amount_payable"]
         except Exception:
             pass
@@ -705,7 +706,7 @@ def submit_draft(
            "amount_payable": float(existing.get("amount_payable") or 0)}
     if yr:
         try:
-            fee = calculate_fee(conn, yr, rt)
+            fee = calculate_fee(conn, yr, rt, requester_type="agency")
         except Exception:
             pass
 

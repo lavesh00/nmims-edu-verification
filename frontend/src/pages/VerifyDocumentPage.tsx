@@ -46,9 +46,14 @@ const VerifyDocumentPage = () => {
   }, []);
 
   // Load campuses when school changes
+  // "Unknown / Campus Not Known" is only meant for agency/third-party
+  // submissions, where the requester may not know the candidate's campus —
+  // a student applying for themselves always knows their own campus.
   useEffect(() => {
     if (schoolId) {
-      masterApi.getCampuses(Number(schoolId)).then((res) => setCampuses(res.campuses)).catch(() => {});
+      masterApi.getCampuses(Number(schoolId))
+        .then((res) => setCampuses(res.campuses.filter((c) => c.name !== "Unknown / Campus Not Known")))
+        .catch(() => {});
       setCampusId("");
       setProgrammeId("");
       setProgrammes([]);

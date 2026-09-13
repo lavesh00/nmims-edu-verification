@@ -92,10 +92,11 @@ def get_fee_rules(conn=Depends(get_db)):
 def calc_fee(
     year_of_passing: str = Query(...),
     request_type: str = Query("Regular"),
+    requester_type: str = Query("student"),
     conn=Depends(get_db),
 ):
     """Calculate fee for given year of passing and request type."""
-    result = calculate_fee(conn, year_of_passing, request_type)
+    result = calculate_fee(conn, year_of_passing, request_type, requester_type)
     return result
 
 
