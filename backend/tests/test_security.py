@@ -771,7 +771,7 @@ class TestExternalViewHidesInternalWorkflow(object):
     addresses, the admin's forwarding remark and the reviewer's comment. The
     applicant's UI hid them; the API sent them anyway."""
 
-    INTERNAL = ("forwardedTo", "forwardedToAdminId", "forwardReason",
+    INTERNAL = ("forwardedTo", "forwardReason",
                 "reviewerComment", "reviewerCommentBy")
 
     def _req_row(self):
@@ -817,3 +817,324 @@ class TestExternalViewHidesInternalWorkflow(object):
     def test_admin_wrapper_uses_the_internal_view(self):
         import app.routes.admin_routes as ar
         assert "include_internal=True" in inspect.getsource(ar._build_request_out)
+
+
+# ============================================================
+# Response minimisation: the browser receives only what screens read
+# ============================================================
+
+_ADMIN_ID = "11111111-1111-4111-8111-111111111111"
+_OTHER_ADMIN_ID = "22222222-2222-4222-8222-222222222222"
+_AGENCY_ID = "33333333-3333-4333-8333-333333333333"
+_STUDENT_ID = "44444444-4444-4444-8444-444444444444"
+
+_PERSONAL_MARKERS = ("admin@nmims.edu", "System Administrator", "9876543210",
+                     "ABCDE1234F", "27ABCDE1234F1Z5", "Victim", "Person")
+
+
+def _admin_row(**over):
+    row = {"id": _ADMIN_ID, "username": "admin", "password_hash": "x",
+           "full_name": "System Administrator", "email": "admin@nmims.edu",
+           "role": "super_admin", "is_active": True, "password_changed_at": None,
+           "created_at": None}
+    row.update(over)
+    return row
+
+
+def _agency_row(**over):
+    row = {"id": _AGENCY_ID, "legal_name": "Acme Verifiers", "agency_type": "Government Body",
+           "year_of_establishment": 2001, "registration_license_number": "LIC-1",
+           "country_of_registration": "India", "registered_address": "1 Road",
+           "operational_address": "1 Road", "website_url": "https://acme.com",
+           "gst_number": "27ABCDE1234F1Z5", "pan_number": "ABCDE1234F",
+           "contact_first_name": "Victim", "contact_last_name": "Person",
+           "contact_designation": "Head", "contact_email": "ops@acme.com",
+           "contact_mobile": "9876543210", "contact_alternate_phone": None,
+           "registration_status": "Approved", "is_active": True, "fee_exempt": False,
+           "password_hash": "x", "password_changed_at": None, "created_at": None,
+           "rejection_remarks": None, "fee_exempt_reason": None,
+           "fee_exempt_granted_at": None, "total_requests": 0, "approved_requests": 0}
+    row.update(over)
+    return row
+
+
+def _student_row(**over):
+    row = {"id": _STUDENT_ID, "email": "victim@example.com", "password_hash": "x",
+           "first_name": "Victim", "last_name": "Person", "phone": "9876543210",
+           "user_type": "student", "is_active": True, "password_changed_at": None}
+    row.update(over)
+    return row
+
+
+def _bearer(sub, kind):
+    return {"Authorization": "Bearer " + auth_mod.create_access_token({"sub": sub, "type": kind})}
+
+
+def _personal_data_in(body_text):
+    return [m for m in _PERSONAL_MARKERS if m in body_text]
+
+
+def _session_claims(res):
+    """Decode the JWT the login set. httpOnly keeps it from page scripts, but the
+    claims are only base64, readable by anyone looking at the Set-Cookie header."""
+    import re
+    token = re.search(r"auth_token=([^;]+)", res.headers.get("set-cookie", "")).group(1)
+    return auth_mod.decode_token(token)
+
+
+_ALLOWED_CLAIMS = {"sub", "type", "exp", "iat", "jti"}
+
+
+class TestSessionResponsesCarryNoPersonalData(object):
+    """M-01. Login and /auth/me returned the account's id, email, username,
+    full name and phone. The SPA reads only the session type, the admin role,
+    and the agency's display name and fee-exemption flag, so nothing else is
+    sent. /auth/me runs on every page load."""
+
+    def test_admin_login_returns_only_type_and_role(self, client, monkeypatch):
+        import app.routes.auth_routes as ar
+        monkeypatch.setattr(ar, "execute_query", lambda *a, **k: _admin_row())
+        monkeypatch.setattr(ar.bcrypt, "verify", lambda p, h: True)
+        res = client.post("/api/auth/admin/login", json={"username": "admin", "password": "x"})
+        assert res.status_code == 200
+        assert res.json() == {"user": {"userType": "admin", "role": "super_admin"}}
+        assert not _personal_data_in(res.text)
+        assert "auth_token=" in res.headers.get("set-cookie", "")
+
+    def test_student_login_returns_only_type(self, client, monkeypatch):
+        import app.routes.auth_routes as ar
+        monkeypatch.setattr(ar, "execute_query", lambda *a, **k: _student_row())
+        monkeypatch.setattr(ar.bcrypt, "verify", lambda p, h: True)
+        res = client.post("/api/auth/login", json={"email": "victim@example.com", "password": "x"})
+        assert res.status_code == 200
+        assert res.json() == {"user": {"userType": "student"}}
+        assert not _personal_data_in(res.text)
+
+    def test_agency_login_returns_only_display_name_and_exemption(self, client, monkeypatch):
+        import app.routes.auth_routes as ar
+        monkeypatch.setattr(ar, "execute_query", lambda *a, **k: _agency_row())
+        monkeypatch.setattr(ar.bcrypt, "verify", lambda p, h: True)
+        res = client.post("/api/auth/agency/login", json={"email": "ops@acme.com", "password": "x"})
+        assert res.status_code == 200
+        assert res.json() == {"user": {"userType": "agency", "companyName": "Acme Verifiers",
+                                       "feeExempt": False}}
+        assert not _personal_data_in(res.text)
+
+    @pytest.mark.parametrize("kind,expected", [
+        ("admin", {"userType": "admin", "role": "super_admin"}),
+        ("student", {"userType": "student"}),
+        ("agency", {"userType": "agency", "companyName": "Acme Verifiers", "feeExempt": False}),
+    ])
+    def test_me_restores_the_session_without_personal_data(self, client, monkeypatch, kind, expected):
+        import app.routes.auth_routes as ar
+        rows = {"admin": _admin_row(), "student": _student_row(), "agency": _agency_row()}
+        ids = {"admin": _ADMIN_ID, "student": _STUDENT_ID, "agency": _AGENCY_ID}
+        monkeypatch.setattr(ar, "execute_query", lambda *a, **k: rows[kind])
+        monkeypatch.setattr(auth_mod, "execute_query", lambda *a, **k: None)  # not revoked
+        res = client.get("/api/auth/me", headers=_bearer(ids[kind], kind))
+        assert res.status_code == 200
+        assert res.json() == expected
+        assert not _personal_data_in(res.text)
+
+
+class TestSessionTokenClaimsCarryNoPersonalData(object):
+    """M-07. The session JWT carried the student's or agency's email and the
+    admin's username. The server reads only sub and type; the rest was
+    decodable from the Set-Cookie header in DevTools."""
+
+    @pytest.mark.parametrize("path,body,row", [
+        ("/api/auth/login", {"email": "victim@example.com", "password": "x"}, _student_row),
+        ("/api/auth/admin/login", {"username": "admin", "password": "x"}, _admin_row),
+        ("/api/auth/agency/login", {"email": "ops@acme.com", "password": "x"}, _agency_row),
+    ])
+    def test_login_token_holds_only_routing_claims(self, client, monkeypatch, path, body, row):
+        import app.routes.auth_routes as ar
+        monkeypatch.setattr(ar, "execute_query", lambda *a, **k: row())
+        monkeypatch.setattr(ar.bcrypt, "verify", lambda p, h: True)
+        res = client.post(path, json=body)
+        assert res.status_code == 200
+        claims = _session_claims(res)
+        assert set(claims) <= _ALLOWED_CLAIMS, set(claims) - _ALLOWED_CLAIMS
+        assert "victim@example.com" not in str(claims) and "ops@acme.com" not in str(claims)
+
+    def test_no_token_is_minted_with_identity_claims(self):
+        import app.routes.auth_routes as ar
+        src = inspect.getsource(ar)
+        calls = src.split("create_access_token({")[1:]
+        assert len(calls) == 4  # signup, login, admin login, agency login
+        for call in calls:
+            claims = call.split("})")[0]
+            assert '"email"' not in claims and '"username"' not in claims, claims
+
+
+class TestAgencyProfileIsOnDemand(object):
+    """M-02. An agency's PAN, GST, addresses and phone numbers now come from a
+    dedicated endpoint the Profile tab calls, instead of riding on /auth/me."""
+
+    def test_profile_requires_an_agency_session(self, client):
+        assert client.get("/api/auth/agency/profile").status_code == 401
+        assert client.get("/api/auth/agency/profile",
+                          headers=_bearer(_STUDENT_ID, "student")).status_code == 401
+
+    def test_profile_returns_the_registration_record_to_its_owner(self, client, monkeypatch):
+        def fake(conn, query, params=None, fetch_one=False, fetch_all=False):
+            return None if "revoked_tokens" in query else _agency_row()
+        monkeypatch.setattr(auth_mod, "execute_query", fake)
+        res = client.get("/api/auth/agency/profile", headers=_bearer(_AGENCY_ID, "agency"))
+        assert res.status_code == 200
+        body = res.json()
+        assert body["panNumber"] == "ABCDE1234F"
+        assert body["gstNumber"] == "27ABCDE1234F1Z5"
+        assert "id" not in body
+        assert "password_hash" not in res.text
+
+
+class TestAdminListMarksSelfServerSide(object):
+    """M-03. The UI compared each admin row's id with the caller's own id, so
+    every login response had to carry that id. The server now marks the row."""
+
+    def test_exactly_the_callers_row_is_marked(self, client, monkeypatch):
+        import app.routes.admin_routes as adr
+
+        def fake_auth(conn, query, params=None, fetch_one=False, fetch_all=False):
+            return None if "revoked_tokens" in query else _admin_row()
+        monkeypatch.setattr(auth_mod, "execute_query", fake_auth)
+        monkeypatch.setattr(adr, "execute_query", lambda *a, **k: [
+            _admin_row(), _admin_row(id=_OTHER_ADMIN_ID, username="other", email="other@nmims.edu")])
+        res = client.get("/api/admin/admins", headers=_bearer(_ADMIN_ID, "admin"))
+        assert res.status_code == 200
+        marked = [a["id"] for a in res.json()["admins"] if a["isSelf"]]
+        assert marked == [_ADMIN_ID]
+
+
+class TestAgencyListOmitsIdentityDocuments(object):
+    """M-04. The agency list carried PAN, GST, phone and website for every
+    agency, though no list column shows them. The detail view still does."""
+
+    def test_list_rows_have_no_pan_gst_phone_or_website(self, client, monkeypatch):
+        import app.routes.admin_routes as adr
+
+        def fake_auth(conn, query, params=None, fetch_one=False, fetch_all=False):
+            return None if "revoked_tokens" in query else _admin_row()
+        monkeypatch.setattr(auth_mod, "execute_query", fake_auth)
+        monkeypatch.setattr(adr, "execute_query", lambda *a, **k: [_agency_row()])
+        res = client.get("/api/admin/agencies", headers=_bearer(_ADMIN_ID, "admin"))
+        assert res.status_code == 200
+        row = res.json()["agencies"][0]
+        for field in ("panNumber", "gstNumber", "contactMobile", "websiteUrl", "yearOfEstablishment"):
+            assert field not in row, field
+        for value in ("ABCDE1234F", "27ABCDE1234F1Z5", "9876543210"):
+            assert value not in res.text, value
+
+
+class TestPaymentIdentifiersAreInternal(object):
+    """M-05. Every request payload carried the gateway transaction, order and
+    bank-reference identifiers. Only the admin review page reads them."""
+
+    PAYMENT = {"id": "55555555-5555-4555-8555-555555555555", "amount": 7080,
+               "payment_status": "completed", "payment_method": "GrayQuest",
+               "transaction_id": "TXN-SECRET", "bank_details": "HDFC",
+               "gq_application_code": "APP-1", "gq_order_code": "ORD-1",
+               "gq_reference_id": "REF-1", "gq_bank_reference_id": "BANK-1",
+               "gq_payment_method": "upi", "gq_payment_code": "PAY-1",
+               "invoice_number": "INV-1", "paid_at": None}
+    GATEWAY = ("id", "transactionId", "bankDetails", "gqApplicationCode", "gqOrderCode",
+               "gqReferenceId", "gqBankReferenceId", "gqPaymentCode", "invoiceNumber")
+
+    def _build(self, monkeypatch, **kw):
+        from app.routes import verification_routes as vr
+        payment = self.PAYMENT
+
+        def fake(conn, query, params=None, fetch_one=False, fetch_all=False):
+            if "FROM payments" in query:
+                return payment
+            return [] if fetch_all else None
+        monkeypatch.setattr(vr, "execute_query", fake)
+        row = TestExternalViewHidesInternalWorkflow()._req_row()
+        return vr._build_request_out(object(), row, **kw)
+
+    def test_external_view_keeps_only_amount_and_status(self, monkeypatch):
+        out = self._build(monkeypatch)
+        assert out["payment"] == {"amount": 7080.0, "paymentStatus": "completed"}
+        assert "TXN-SECRET" not in str(out) and "BANK-1" not in str(out)
+
+    def test_internal_view_keeps_the_gateway_identifiers(self, monkeypatch):
+        out = self._build(monkeypatch, include_internal=True)
+        for field in self.GATEWAY:
+            assert field in out["payment"], field
+
+    def test_internal_admin_id_is_never_sent(self, monkeypatch):
+        for kw in ({}, {"include_internal": True}):
+            assert "forwardedToAdminId" not in self._build(monkeypatch, **kw)
+
+
+class TestPublicPaymentStatusIsMinimal(object):
+    """M-06. The unauthenticated payment-status lookup, keyed by values that sit
+    in a redirect URL, also returned internal payment and request ids."""
+
+    def test_confirmation_page_fields_only(self, client, monkeypatch):
+        import app.routes.payment_routes as pr
+        monkeypatch.setattr(pr, "execute_query", lambda *a, **k: {
+            "id": "55555555-5555-4555-8555-555555555555",
+            "verification_id": "66666666-6666-4666-8666-666666666666",
+            "amount": 7080, "payment_status": "completed", "tracking_number": "VER-ABCD1234",
+            "gq_payment_method": "upi", "invoice_number": "INV-1", "paid_at": None,
+            "student_number": "SAP1", "first_name": "Victim", "last_name": "Person",
+            "receiver_email": "victim@example.com", "vr_status": "PAYMENT_APPROVED"})
+        res = client.get("/api/payments/verify-status", params={"ref": "REF-1", "vid": "x"})
+        assert res.status_code == 200
+        assert set(res.json()) == {"amount", "paymentStatus", "trackingNumber",
+                                   "gqPaymentMethod", "invoiceNumber"}
+        assert not _personal_data_in(res.text)
+        assert "victim@example.com" not in res.text
+
+
+class TestOwnerPaymentEndpointsAreReceiptLevel(object):
+    """M-08. The owner-scoped /payments/{id} and /payments/history/{id} returned
+    the gateway transaction, reference and bank identifiers. They now return
+    what a receipt shows."""
+
+    VID = "66666666-6666-4666-8666-666666666666"
+    GATEWAY_FIELDS = ("id", "transactionId", "bankDetails", "referenceId")
+    GATEWAY_VALUES = ("55555555-5555-4555-8555-555555555555", "TXN-SECRET", "REF-1",
+                      "BANK-1", "HDFC", "APP-1", "ORD-1", "PAY-1")
+
+    @pytest.mark.parametrize("path,many", [("/api/payments/history/%s", True),
+                                           ("/api/payments/%s", False)])
+    def test_no_gateway_identifiers(self, client, monkeypatch, path, many):
+        import app.routes.payment_routes as pr
+        row = dict(TestPaymentIdentifiersAreInternal.PAYMENT, verification_id=self.VID, created_at=None)
+
+        def fake_auth(conn, query, params=None, fetch_one=False, fetch_all=False):
+            return None if "revoked_tokens" in query else _student_row()
+        monkeypatch.setattr(auth_mod, "execute_query", fake_auth)
+        monkeypatch.setattr(pr, "_assert_payment_ownership", lambda *a, **k: None)
+        monkeypatch.setattr(pr, "execute_query", lambda *a, **k: [row] if many else row)
+
+        res = client.get(path % self.VID, headers=_bearer(_STUDENT_ID, "student"))
+        assert res.status_code == 200
+        items = res.json()["payments"] if many else [res.json()]
+        for item in items:
+            for field in self.GATEWAY_FIELDS:
+                assert field not in item, field
+            assert item["amount"] == 7080.0 and item["paymentStatus"] == "completed"
+        for value in self.GATEWAY_VALUES:
+            assert value not in res.text, value
+
+    def test_ownership_is_still_enforced(self):
+        import app.routes.payment_routes as pr
+        for fn in (pr.get_payment, pr.get_payment_history):
+            assert "_assert_payment_ownership" in inspect.getsource(fn), fn.__name__
+
+
+class TestAgencyRegistrationEchoesNothing(object):
+    """M-09. The unauthenticated registration response returned the new
+    account's id and contact email. The page shows only the message."""
+
+    def test_register_response_has_no_id_or_contact_details(self):
+        import app.routes.auth_routes as ar
+        src = inspect.getsource(ar.agency_register)
+        tail = src[src.rindex("return {"):]
+        for leaked in ('"id"', '"contactEmail"', '"legalName"', "contact_mobile", "pan_number"):
+            assert leaked not in tail, leaked
+        assert '"registrationStatus"' in tail

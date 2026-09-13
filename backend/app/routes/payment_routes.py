@@ -385,17 +385,15 @@ def verify_payment_status(
         except Exception as e:
             logger.warning("verify-status: Could not check GQ Status API for ref=%s: %s", ref, e)
 
-    # Note: studentName and email are intentionally omitted — this endpoint is
-    # unauthenticated and the ref+vid params can leak via browser history/referrer.
+    # Unauthenticated endpoint keyed by values that sit in a redirect URL, so
+    # it returns only what the confirmation page shows. Internal payment and
+    # request ids are left out.
     return {
-        "paymentId": str(payment["id"]),
-        "verificationId": str(payment["verification_id"]),
         "amount": float(payment["amount"]),
         "paymentStatus": payment["payment_status"],
         "trackingNumber": payment.get("tracking_number") or "",
         "gqPaymentMethod": payment.get("gq_payment_method") or "",
         "invoiceNumber": payment.get("invoice_number") or "",
-        "paidAt": str(payment["paid_at"]) if payment.get("paid_at") else None,
     }
 
 
@@ -511,17 +509,15 @@ def resolve_gq_payment(
     if not payment:
         raise HTTPException(status_code=404, detail="Payment not found for this application code")
 
-    # Note: studentName and email are intentionally omitted — this endpoint is
-    # unauthenticated and the mihpayid/vid params can leak via browser history/referrer.
+    # Unauthenticated endpoint keyed by values that sit in a redirect URL, so
+    # it returns only what the confirmation page shows. Internal payment and
+    # request ids are left out.
     return {
-        "paymentId": str(payment["id"]),
-        "verificationId": str(payment["verification_id"]),
         "amount": float(payment["amount"]),
         "paymentStatus": payment["payment_status"],
         "trackingNumber": payment.get("tracking_number") or "",
         "gqPaymentMethod": payment.get("gq_payment_method") or "",
         "invoiceNumber": payment.get("invoice_number") or "",
-        "paidAt": str(payment["paid_at"]) if payment.get("paid_at") else None,
     }
 
 
@@ -816,15 +812,15 @@ def get_payment_history(verification_id: str, current_user=Depends(get_current_u
     if not rows:
         raise HTTPException(status_code=404, detail="No payments found")
 
+    # What a receipt shows. Gateway transaction and reference identifiers stay
+    # server-side, as they do in the request payloads; admins see them on the
+    # review page.
     return {
         "payments": [
             {
-                "id": str(p["id"]),
                 "amount": float(p["amount"]),
                 "paymentStatus": p["payment_status"],
                 "paymentMethod": p.get("gq_payment_method") or p.get("payment_method") or "",
-                "transactionId": p.get("transaction_id") or "",
-                "referenceId": p.get("gq_reference_id") or "",
                 "invoiceNumber": p.get("invoice_number") or "",
                 "paidAt": str(p["paid_at"]) if p.get("paid_at") else None,
                 "createdAt": str(p["created_at"]) if p.get("created_at") else None,
@@ -849,13 +845,11 @@ def get_payment(verification_id: str, current_user=Depends(get_current_user_or_a
     if not payment:
         raise HTTPException(status_code=404, detail="Payment not found")
 
+    # Same receipt-level view as the history endpoint above.
     return {
-        "id": str(payment["id"]),
         "verificationId": str(payment["verification_id"]),
         "amount": float(payment["amount"]),
         "paymentMethod": payment.get("gq_payment_method") or payment.get("payment_method") or "",
-        "transactionId": payment.get("transaction_id") or "",
-        "bankDetails": payment.get("bank_details") or "",
         "paymentStatus": payment["payment_status"],
         "invoiceNumber": payment.get("invoice_number") or "",
         "paidAt": str(payment["paid_at"]) if payment.get("paid_at") else None,

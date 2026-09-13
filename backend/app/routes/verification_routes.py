@@ -167,22 +167,27 @@ def _build_request_out(conn, req: dict, include_internal: bool = False) -> dict:
 
     pay_out = None
     if payment:
+        # Amount and status are the requester's own and harmless. The rest
+        # identifies the transaction inside the payment gateway and the bank;
+        # no applicant or agency screen reads it, only the admin review page,
+        # which opts into the internal view.
         pay_out = {
-            "id": str(payment["id"]),
             "amount": float(payment["amount"]),
-            "paymentMethod": payment.get("payment_method") or "",
-            "transactionId": payment.get("transaction_id") or "",
-            "bankDetails": payment.get("bank_details") or "",
             "paymentStatus": payment["payment_status"],
-            "paidAt": str(payment["paid_at"]) if payment.get("paid_at") else None,
-            "gqApplicationCode": payment.get("gq_application_code") or "",
-            "gqOrderCode": payment.get("gq_order_code") or "",
-            "gqReferenceId": payment.get("gq_reference_id") or "",
-            "gqBankReferenceId": payment.get("gq_bank_reference_id") or "",
-            "gqPaymentMethod": payment.get("gq_payment_method") or "",
-            "gqPaymentCode": payment.get("gq_payment_code") or "",
-            "invoiceNumber": payment.get("invoice_number") or "",
         }
+        if include_internal:
+            pay_out.update({
+                "id": str(payment["id"]),
+                "transactionId": payment.get("transaction_id") or "",
+                "bankDetails": payment.get("bank_details") or "",
+                "gqApplicationCode": payment.get("gq_application_code") or "",
+                "gqOrderCode": payment.get("gq_order_code") or "",
+                "gqReferenceId": payment.get("gq_reference_id") or "",
+                "gqBankReferenceId": payment.get("gq_bank_reference_id") or "",
+                "gqPaymentMethod": payment.get("gq_payment_method") or "",
+                "gqPaymentCode": payment.get("gq_payment_code") or "",
+                "invoiceNumber": payment.get("invoice_number") or "",
+            })
 
     out = {
         "id": req_id,
@@ -229,7 +234,6 @@ def _build_request_out(conn, req: dict, include_internal: bool = False) -> dict:
         # Internal review workflow — admins and the forwarded reviewer only.
         out.update({
             "forwardedTo": req.get("forwarded_to"),
-            "forwardedToAdminId": str(req["forwarded_to_admin_id"]) if req.get("forwarded_to_admin_id") else None,
             "forwardedDate": str(req["forwarded_date"]) if req.get("forwarded_date") else None,
             "forwardReason": req.get("forward_reason"),
             "reviewerComment": req.get("reviewer_comment"),

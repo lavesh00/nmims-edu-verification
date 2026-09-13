@@ -92,23 +92,13 @@ def signup(request: Request, response: Response, data: UserSignup, conn=Depends(
     )
     conn.commit()
 
-    token = create_access_token({"sub": str(user["id"]), "type": "student", "email": user["email"]})
+    token = create_access_token({"sub": str(user["id"]), "type": "student"})
     _set_auth_cookie(response, token)
 
-    # The session travels only in the httpOnly cookie set above. The token is
-    # deliberately NOT echoed in the body — a JS-readable copy would undermine
-    # httpOnly. The SPA authenticates via the cookie and reads only "user".
-    return {
-        "user_type": "student",
-        "user": {
-            "id": str(user["id"]),
-            "firstName": user["first_name"],
-            "lastName": user["last_name"],
-            "email": user["email"],
-            "phone": user["phone"],
-            "userType": "student",
-        },
-    }
+    # Only what the SPA reads from the session. Everything else about the
+    # account stays server-side; screens that need profile data fetch it
+    # explicitly rather than receiving it on every login and page load.
+    return {"user": {"userType": "student"}}
 
 
 @router.post("/login")
@@ -124,23 +114,13 @@ def login(request: Request, response: Response, data: UserLogin, conn=Depends(ge
     if not user or not bcrypt.verify(data.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
-    token = create_access_token({"sub": str(user["id"]), "type": "student", "email": user["email"]})
+    token = create_access_token({"sub": str(user["id"]), "type": "student"})
     _set_auth_cookie(response, token)
 
-    # The session travels only in the httpOnly cookie set above. The token is
-    # deliberately NOT echoed in the body — a JS-readable copy would undermine
-    # httpOnly. The SPA authenticates via the cookie and reads only "user".
-    return {
-        "user_type": "student",
-        "user": {
-            "id": str(user["id"]),
-            "firstName": user["first_name"],
-            "lastName": user["last_name"],
-            "email": user["email"],
-            "phone": user["phone"],
-            "userType": "student",
-        },
-    }
+    # Only what the SPA reads from the session. Everything else about the
+    # account stays server-side; screens that need profile data fetch it
+    # explicitly rather than receiving it on every login and page load.
+    return {"user": {"userType": "student"}}
 
 
 @router.post("/admin/login")
@@ -156,21 +136,13 @@ def admin_login(request: Request, response: Response, data: AdminLogin, conn=Dep
     if not admin or not bcrypt.verify(data.password, admin["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
-    token = create_access_token({"sub": str(admin["id"]), "type": "admin", "username": admin["username"]})
+    token = create_access_token({"sub": str(admin["id"]), "type": "admin"})
     _set_auth_cookie(response, token)
 
-    # Session is in the httpOnly cookie only; token is not echoed in the body.
-    return {
-        "user_type": "admin",
-        "user": {
-            "id": str(admin["id"]),
-            "username": admin["username"],
-            "fullName": admin["full_name"],
-            "email": admin["email"],
-            "role": admin["role"],
-            "userType": "admin",
-        },
-    }
+    # Only what the SPA reads from the session. Everything else about the
+    # account stays server-side; screens that need profile data fetch it
+    # explicitly rather than receiving it on every login and page load.
+    return {"user": {"userType": "admin", "role": admin["role"]}}
 
 
 @router.post("/agency/register")
@@ -259,14 +231,11 @@ def agency_register(
 
     conn.commit()
 
+    # Unauthenticated caller, and the page only shows the message: no account
+    # id, and nothing echoed back that the caller just typed.
     return {
         "message": "Registration submitted. Please wait for admin approval before logging in.",
-        "agency": {
-            "id": str(agency["id"]),
-            "legalName": agency["legal_name"],
-            "contactEmail": agency["contact_email"],
-            "registrationStatus": agency["registration_status"],
-        },
+        "agency": {"registrationStatus": agency["registration_status"]},
     }
 
 
@@ -295,24 +264,17 @@ def agency_login(request: Request, response: Response, data: AgencyLogin, conn=D
     token = create_access_token({
         "sub": str(agency["id"]),
         "type": "agency",
-        "email": agency["contact_email"],
     })
     _set_auth_cookie(response, token)
 
-    # Session is in the httpOnly cookie only; token is not echoed in the body.
-    return {
-        "user_type": "agency",
-        "user": {
-            "id": str(agency["id"]),
-            "legalName": agency["legal_name"],
-            "agencyType": agency.get("agency_type"),
-            "contactFirstName": agency["contact_first_name"],
-            "contactLastName": agency["contact_last_name"],
-            "contactEmail": agency["contact_email"],
-            "userType": "agency",
-            "companyName": agency["legal_name"],
-        },
-    }
+    # Only what the SPA reads from the session. Everything else about the
+    # account stays server-side; screens that need profile data fetch it
+    # explicitly rather than receiving it on every login and page load.
+    return {"user": {
+        "userType": "agency",
+        "companyName": agency["legal_name"],
+        "feeExempt": bool(agency.get("fee_exempt")),
+    }}
 
 
 @router.post("/logout")
@@ -354,7 +316,11 @@ def get_me(
     credentials: HTTPAuthorizationCredentials = Depends(security),
     conn=Depends(get_db),
 ):
-    """Get current user profile based on token type."""
+    """Restore the session: who is signed in, and nothing more.
+
+    Called on every page load, so it deliberately carries no personal data.
+    An agency's full registration profile lives at /auth/agency/profile.
+    """
     token = credentials.credentials if credentials else request.cookies.get("auth_token")
     if not token:
         raise HTTPException(status_code=401, detail="Not authenticated")
@@ -368,28 +334,14 @@ def get_me(
             raise HTTPException(status_code=404, detail="User not found")
         assert_token_not_revoked(conn, payload)
         assert_token_fresh(payload, user)
-        return {
-            "userType": "student",
-            "id": str(user["id"]),
-            "firstName": user["first_name"],
-            "lastName": user["last_name"],
-            "email": user["email"],
-            "phone": user["phone"],
-        }
+        return {"userType": "student"}
     elif user_type == "admin":
         admin = execute_query(conn, "SELECT * FROM admin_users WHERE id = %s AND is_active = TRUE", (uid,), fetch_one=True)
         if not admin:
             raise HTTPException(status_code=404, detail="Admin not found")
         assert_token_not_revoked(conn, payload)
         assert_token_fresh(payload, admin)
-        return {
-            "userType": "admin",
-            "id": str(admin["id"]),
-            "username": admin["username"],
-            "fullName": admin["full_name"],
-            "email": admin["email"],
-            "role": admin["role"],
-        }
+        return {"userType": "admin", "role": admin["role"]}
     elif user_type == "agency":
         agency = execute_query(conn, "SELECT * FROM agencies WHERE id = %s AND is_active = TRUE", (uid,), fetch_one=True)
         if not agency:
@@ -398,29 +350,42 @@ def get_me(
         assert_token_fresh(payload, agency)
         return {
             "userType": "agency",
-            "id": str(agency["id"]),
-            "legalName": agency["legal_name"],
             "companyName": agency["legal_name"],
-            "agencyType": agency.get("agency_type"),
-            "yearOfEstablishment": agency.get("year_of_establishment"),
-            "registrationLicenseNumber": agency.get("registration_license_number"),
-            "countryOfRegistration": agency.get("country_of_registration"),
-            "registeredAddress": agency.get("registered_address"),
-            "operationalAddress": agency.get("operational_address"),
-            "websiteUrl": agency.get("website_url"),
-            "gstNumber": agency.get("gst_number"),
-            "panNumber": agency.get("pan_number"),
-            "contactFirstName": agency["contact_first_name"],
-            "contactLastName": agency["contact_last_name"],
-            "contactDesignation": agency.get("contact_designation"),
-            "contactEmail": agency["contact_email"],
-            "contactMobile": agency.get("contact_mobile"),
-            "contactAlternatePhone": agency.get("contact_alternate_phone"),
-            "registrationStatus": agency.get("registration_status"),
-            "createdAt": str(agency["created_at"]) if agency.get("created_at") else None,
+            "feeExempt": bool(agency.get("fee_exempt")),
         }
     else:
         raise HTTPException(status_code=401, detail="Invalid token")
+
+
+@router.get("/agency/profile")
+def get_agency_profile(agency=Depends(get_current_agency)):
+    """The signed-in agency's full registration profile.
+
+    Kept off /auth/me on purpose: /me runs on every page load, and an agency's
+    PAN, GST number, addresses and phone numbers have no reason to cross the
+    wire each time. The dashboard's Profile tab requests this only when opened.
+    Uses the standard agency dependency, so revocation and freshness apply.
+    """
+    return {
+        "legalName": agency["legal_name"],
+        "agencyType": agency.get("agency_type"),
+        "yearOfEstablishment": agency.get("year_of_establishment"),
+        "registrationLicenseNumber": agency.get("registration_license_number"),
+        "countryOfRegistration": agency.get("country_of_registration"),
+        "registeredAddress": agency.get("registered_address"),
+        "operationalAddress": agency.get("operational_address"),
+        "websiteUrl": agency.get("website_url"),
+        "gstNumber": agency.get("gst_number"),
+        "panNumber": agency.get("pan_number"),
+        "contactFirstName": agency["contact_first_name"],
+        "contactLastName": agency["contact_last_name"],
+        "contactDesignation": agency.get("contact_designation"),
+        "contactEmail": agency["contact_email"],
+        "contactMobile": agency.get("contact_mobile"),
+        "contactAlternatePhone": agency.get("contact_alternate_phone"),
+        "registrationStatus": agency.get("registration_status"),
+        "createdAt": str(agency["created_at"]) if agency.get("created_at") else None,
+    }
 
 
 # ============================================================

@@ -965,7 +965,7 @@ const AdminDashboardPage = () => {
                         <td>{formatDate(a.createdAt)}</td>
                         {isSuperAdmin && (
                           <td>
-                            {a.id !== user?.id && (
+                            {!a.isSelf && (
                               <AlertDialog>
                                 <AlertDialogTrigger asChild>
                                   <button className="btn-secondary btn-sm text-red-600 hover:bg-red-50">Delete</button>

@@ -1,22 +1,24 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { authApi } from "@/api/auth";
 
+/**
+ * The signed-in session, as the browser knows it.
+ *
+ * Deliberately minimal: the server returns only what screens actually read,
+ * so no name, email, phone or account id is held here. Screens that need
+ * profile data (the agency Profile tab) fetch it on demand.
+ *
+ * None of these fields is a security control — the server enforces every
+ * permission independently. They only decide what the UI renders.
+ */
 interface User {
-  id: string;
-  email?: string;
-  firstName?: string;
-  lastName?: string;
-  username?: string;
-  fullName?: string;
   userType: "student" | "agency" | "admin";
-  companyName?: string;
-  legalName?: string;
-  agencyType?: string;
-  contactFirstName?: string;
-  contactLastName?: string;
-  contactEmail?: string;
-  phone?: string;
+  /** Admins only — selects which admin screens are shown. */
   role?: string;
+  /** Agencies only — shown as the dashboard title. */
+  companyName?: string;
+  /** Agencies only — true when a super admin has granted a fee exemption. */
+  feeExempt?: boolean;
 }
 
 interface AuthContextType {
@@ -43,7 +45,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  const setAuth = useCallback((userData: any) => {
+  const setAuth = useCallback((userData: User) => {
     // The session lives in the httpOnly cookie the server sets on login/signup.
     // No token is stored client-side, and the server no longer returns one in
     // the response body, so there is nothing JS-readable to capture.
@@ -65,21 +67,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .getMe()
       .then((res) => {
         setUser({
-          id: res.id,
-          email: res.email || res.contactEmail,
-          firstName: res.firstName || res.contactFirstName,
-          lastName: res.lastName || res.contactLastName,
-          username: res.username,
-          fullName: res.fullName,
           userType: res.userType,
-          companyName: res.companyName || res.legalName,
-          legalName: res.legalName,
-          agencyType: res.agencyType,
-          contactFirstName: res.contactFirstName,
-          contactLastName: res.contactLastName,
-          contactEmail: res.contactEmail,
-          phone: res.phone,
           role: res.role,
+          companyName: res.companyName,
+          feeExempt: res.feeExempt,
         });
       })
       .catch(() => {
@@ -90,44 +81,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = async (email: string, password: string) => {
-    const res = await authApi.login({ email, password });
-    const u = res.user;
-    setAuth({
-      id: u.id,
-      email: u.email,
-      firstName: u.firstName,
-      lastName: u.lastName,
-      userType: u.userType || "student",
-      phone: u.phone,
-    });
+    await authApi.login({ email, password });
+    setAuth({ userType: "student" });
   };
 
   const adminLogin = async (username: string, password: string) => {
     const res = await authApi.adminLogin({ username, password });
-    const u = res.user;
-    setAuth({
-      id: u.id,
-      username: u.username,
-      fullName: u.fullName,
-      email: u.email,
-      userType: "admin",
-      role: u.role,
-    });
+    setAuth({ userType: "admin", role: res.user.role });
   };
 
   const agencyLogin = async (email: string, password: string) => {
     const res = await authApi.agencyLogin({ email, password });
-    const u = res.user;
     setAuth({
-      id: u.id,
-      email: u.contactEmail,
-      contactFirstName: u.contactFirstName,
-      contactLastName: u.contactLastName,
-      contactEmail: u.contactEmail,
-      companyName: u.companyName || u.legalName,
-      legalName: u.legalName,
-      agencyType: u.agencyType,
       userType: "agency",
+      companyName: res.user.companyName,
+      feeExempt: res.user.feeExempt,
     });
   };
 
@@ -138,16 +106,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     phone: string;
     password: string;
   }) => {
-    const res = await authApi.signup(data);
-    const u = res.user;
-    setAuth({
-      id: u.id,
-      email: u.email,
-      firstName: u.firstName,
-      lastName: u.lastName,
-      userType: "student",
-      phone: u.phone,
-    });
+    await authApi.signup(data);
+    setAuth({ userType: "student" });
   };
 
   const agencyRegister = async (data: any) => {

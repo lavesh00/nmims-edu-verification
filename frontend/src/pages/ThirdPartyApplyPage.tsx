@@ -15,7 +15,10 @@ const ThirdPartyApplyPage = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { logout, user } = useAuth();
-  const isGovernmentAgency = (user?.agencyType || "").trim().toLowerCase() === "government body";
+  // The server decides fee exemption from an admin-granted flag, never from the
+  // self-declared agency type. Mirror that here so the fee shown matches what
+  // the server will actually charge.
+  const isFeeExempt = !!user?.feeExempt;
 
   const [recordType, setRecordType] = useState<"new" | "old" | null>(null);
   const [feeType, setFeeType] = useState<"regular" | "urgent">("regular");
@@ -129,7 +132,7 @@ const ThirdPartyApplyPage = () => {
 
   // Calculate fee when year or fee type changes
   useEffect(() => {
-    if (isGovernmentAgency) {
+    if (isFeeExempt) {
       setFeeData({ base_amount: 0, gst_amount: 0, amount_payable: 0 });
       return;
     }
@@ -151,7 +154,7 @@ const ThirdPartyApplyPage = () => {
       }
     };
     calcFee();
-  }, [formData.yearOfPassing, feeType, isGovernmentAgency]);
+  }, [formData.yearOfPassing, feeType, isFeeExempt]);
 
   const handleChange = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -612,9 +615,9 @@ const ThirdPartyApplyPage = () => {
                 Fee & Payment
               </h3>
 
-              {isGovernmentAgency ? (
+              {isFeeExempt ? (
                 <div className="bg-green-50 border border-green-300 p-4 rounded text-sm">
-                  This agency is registered as a <strong>Government Body</strong> \u2014 the verification fee is waived.
+                  This agency has an approved <strong>fee exemption</strong>{" \u2014 "}the verification fee is waived.
                   This request will skip the payment gateway and go directly for review.
                 </div>
               ) : (

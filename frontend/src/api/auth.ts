@@ -68,7 +68,11 @@ export const authApi = {
   agencyLogin: (data: { email: string; password: string }) =>
     api.post("/auth/agency/login", data),
 
+  /** Who is signed in. Carries no personal data — runs on every page load. */
   getMe: () => api.get("/auth/me"),
+
+  /** The signed-in agency's full registration profile, fetched on demand. */
+  getAgencyProfile: () => api.get("/auth/agency/profile"),
 
   logout: () => api.post("/auth/logout"),
 

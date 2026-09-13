@@ -53,15 +53,16 @@ frontend/src/
 
 ### Data Flow
 1. Pages call API functions from `src/api/`
-2. API client adds JWT token from localStorage
+2. The browser attaches the httpOnly session cookie; the API client holds no token
 3. Requests go directly to FastAPI backend (CORS-enabled)
 4. Responses update React state / re-render UI
 
 ### Authentication
-- JWT stored in `localStorage` as `authToken`
+- JWT lives in an `httpOnly` cookie set by the server; nothing is kept in `localStorage`
 - `AuthContext` provides `useAuth()` hook for all components
 - Three user types: `student`, `agency`, `admin`
-- Token validated on mount via `GET /api/auth/me`
+- Session restored on mount via `GET /api/auth/me`, which returns only the session type plus what the UI branches on (admin `role`; agency `companyName` and `feeExempt`) — no id, name, email or phone
+- The agency Profile tab fetches the full registration record on demand from `GET /api/auth/agency/profile`
 
 ## Backend Architecture
 
@@ -141,7 +142,7 @@ fee_rules (configuration table for fee calculation)
 - Passwords hashed with bcrypt; minimum 8 characters, maximum 128 (bcrypt reads only 72 bytes).
 - JWT (HS256) via PyJWT, delivered in an `httpOnly`, `SameSite=Lax`, `Secure` (non-dev) cookie. The SPA keeps no token in `localStorage`. The accepted algorithm is pinned, so a token declaring `none` or a different `alg` is rejected.
 - `JWT_SECRET` must be >= 32 chars in production or the app refuses to start.
-- Tokens carry `iat` and `jti`. A password reset stamps `password_changed_at` and every token minted before it is rejected; logout adds the token's `jti` to a revocation list until it would expire anyway. Both a reset and a logout therefore end the session server-side, not just in the browser that asked.
+- Tokens carry only `sub`, `type`, `iat`, `jti` and `exp` — no email or username. An `httpOnly` cookie is hidden from page scripts but its claims are merely base64-encoded and readable in DevTools. A password reset stamps `password_changed_at` and every token minted before it is rejected; logout adds the token's `jti` to a revocation list until it would expire anyway. Both a reset and a logout therefore end the session server-side, not just in the browser that asked.
 - Per-route rate limits on login, signup, password reset, agency registration and every unauthenticated endpoint, on top of a global 60/min per IP.
 
 ### Authorization
@@ -162,6 +163,11 @@ fee_rules (configuration table for fee calculation)
 - **Documents are previewed in-portal without relaxing any of that.** The SPA fetches the bytes and renders them from an object URL (`DocumentViewer`), so no stored file is ever served as a top-level document the browser would navigate to and execute. Only PDFs and images render; everything else falls back to a download.
 - Email addresses are validated before being used as SMTP recipients or as an auth factor, which keeps CR/LF out of mail headers.
 - Client-facing errors are generic; full detail goes to the server log only.
+- **Responses carry only what the receiving screen reads.** Serializers are explicit allowlists, not row dumps:
+  - Login and `/auth/me` return the session type plus the admin `role` or the agency `companyName`/`feeExempt` — no account id, name, email, username or phone. The admin list marks the caller's own row with a server-computed `isSelf`, so the client never needs its own id.
+  - An agency's PAN, GST number, addresses and phone numbers come from `/auth/agency/profile` when the Profile tab opens; the admin agency *list* omits them and the per-agency *detail* view carries them.
+  - Payment gateway identifiers (transaction, order, reference and bank-reference ids, payment id) appear only in the admin review view (`include_internal=True`). Applicants, agencies and public tracking see amount and status; the owner payment endpoints return receipt-level fields; the unauthenticated `verify-status` / `resolve-gq` return only what the confirmation page shows.
+  - Hashing or encoding displayed values is not used as a control: the UI needs them readable, and an encoded copy of data the caller may not see would still be a leak. Data a screen does not need is simply not sent.
 
 ### Transport & headers
 - `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy`, `Cache-Control: no-store`, and HSTS outside development.

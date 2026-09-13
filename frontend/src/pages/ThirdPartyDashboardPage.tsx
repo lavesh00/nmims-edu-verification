@@ -66,7 +66,7 @@ const ThirdPartyDashboardPage = () => {
     if (profile) return;
     setProfileLoading(true);
     try {
-      const data = await authApi.getMe();
+      const data = await authApi.getAgencyProfile();
       setProfile(data);
     } catch (err: any) {
       toast({ title: "Error", description: err.message || "Failed to load profile", variant: "destructive" });
@@ -164,7 +164,7 @@ const ThirdPartyDashboardPage = () => {
       .map(([month, count]) => ({ month, count }));
   }, [applications]);
 
-  const companyName = user?.companyName || user?.legalName || "Agency";
+  const companyName = user?.companyName || "Agency";
 
   const tabs: { key: TabKey; label: string; icon: React.ReactNode }[] = [
     { key: "overview", label: "Overview", icon: <BarChart3 size={16} /> },

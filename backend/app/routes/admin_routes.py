@@ -1107,7 +1107,12 @@ def export_reports(
 
 @router.get("/agencies")
 def get_agencies(admin=Depends(get_current_admin), conn=Depends(get_db)):
-    """List all agency registrations with request counts."""
+    """List agency registrations with request counts.
+
+    Identity documents (PAN, GST), phone numbers and the website are not
+    part of the list — no column shows them. The detail view, fetched when
+    an admin opens a single agency, carries the full record.
+    """
     rows = execute_query(
         conn,
         """SELECT a.*,
@@ -1128,15 +1133,10 @@ def get_agencies(admin=Depends(get_current_admin), conn=Depends(get_db)):
                 "contactFirstName": r["contact_first_name"],
                 "contactLastName": r["contact_last_name"],
                 "contactEmail": r["contact_email"],
-                "contactMobile": r["contact_mobile"],
                 "registrationStatus": r["registration_status"],
                 "isActive": r["is_active"],
                 "feeExempt": bool(r.get("fee_exempt")),
                 "createdAt": str(r["created_at"]) if r["created_at"] else None,
-                "gstNumber": r.get("gst_number"),
-                "panNumber": r.get("pan_number"),
-                "websiteUrl": r.get("website_url"),
-                "yearOfEstablishment": r.get("year_of_establishment"),
                 "totalRequests": r["total_requests"],
                 "approvedRequests": r["approved_requests"],
             }
@@ -1417,6 +1417,9 @@ def list_admins(admin=Depends(get_current_admin), conn=Depends(get_db)):
                 "fullName": r["full_name"],
                 "email": r.get("email"),
                 "role": r["role"],
+                # Lets the UI hide "delete" on your own row without the
+                # client needing to know its own account id.
+                "isSelf": str(r["id"]) == str(admin["id"]),
                 "isActive": r["is_active"],
                 "createdAt": str(r["created_at"]) if r["created_at"] else None,
             }
