@@ -1,16 +1,17 @@
 """FastAPI Application - NMIMS Education Verification Portal Backend."""
 import os
 import logging
+
+import psycopg2
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
-from slowapi import Limiter
 from slowapi.middleware import SlowAPIMiddleware
-from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 
-from app.config import CORS_ORIGINS, UPLOAD_DIR
+from app.config import CORS_ORIGINS, UPLOAD_DIR, IS_DEV, ENABLE_API_DOCS
+from app.rate_limit import limiter
 from app.database import init_pool, close_pool, get_raw_conn, put_raw_conn
 from app.routes.auth_routes import router as auth_router
 from app.routes.master_routes import router as master_router
@@ -22,13 +23,17 @@ from app.routes.admin_routes import router as admin_router
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
-# Rate limiter — 60 requests/minute per IP by default
-limiter = Limiter(key_func=get_remote_address, default_limits=["60/minute"])
+# Rate limiting uses the single shared Limiter from app.rate_limit so that
+# per-route limits declared in the routers are actually enforced.
 
 app = FastAPI(
     title="NMIMS Education Verification Portal API",
     description="Backend API for the NMIMS Online Education Verification Portal",
     version="1.0.0",
+    # Swagger/ReDoc enumerate every endpoint and schema to anonymous callers.
+    docs_url="/docs" if ENABLE_API_DOCS else None,
+    redoc_url="/redoc" if ENABLE_API_DOCS else None,
+    openapi_url="/openapi.json" if ENABLE_API_DOCS else None,
 )
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -41,12 +46,55 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             "default-src 'none'; "
             "frame-ancestors 'none';"
         )
+        response.headers["Permissions-Policy"] = (
+            "accelerometer=(), camera=(), geolocation=(), gyroscope=(), "
+            "magnetometer=(), microphone=(), payment=(), usb=()"
+        )
+        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        # Blocks no-cors embedding of API responses by other sites without
+        # affecting the CORS-mode fetches the SPA makes.
+        response.headers["Cross-Origin-Resource-Policy"] = "same-site"
+        # Responses are per-user and frequently carry PII; never let a browser
+        # or shared proxy retain them.
+        response.headers.setdefault("Cache-Control", "no-store")
+        if not IS_DEV:
+            response.headers["Strict-Transport-Security"] = (
+                "max-age=31536000; includeSubDomains"
+            )
         return response
 
 
 app.state.limiter = limiter
 app.add_middleware(SlowAPIMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
+
+
+@app.exception_handler(psycopg2.errors.InvalidTextRepresentation)
+async def invalid_identifier_handler(request: Request, exc: Exception):
+    """A malformed identifier is a missing resource, not a server fault.
+
+    Path parameters are strings compared against UUID columns; an unparseable
+    one makes PostgreSQL raise rather than return no rows. Answer 404 and keep
+    the database error in the log where it belongs.
+    """
+    logger.info("Malformed identifier in %s %s", request.method, request.url.path)
+    return JSONResponse(status_code=404, content={"detail": "Resource not found"})
+
+
+@app.exception_handler(psycopg2.errors.UniqueViolation)
+async def duplicate_record_handler(request: Request, exc: Exception):
+    """A lost uniqueness race is a conflict, not a server fault.
+
+    Handlers pre-check for duplicates (email already registered, username
+    taken), but two concurrent requests can both pass that check and only the
+    database settles it. The loser used to surface as a 500. The constraint
+    name is deliberately not echoed back.
+    """
+    logger.info("Uniqueness conflict on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=409,
+        content={"detail": "That record already exists. Please try again."},
+    )
 
 
 @app.exception_handler(RateLimitExceeded)
@@ -99,6 +147,51 @@ def _run_auto_migrations():
                     END $$;
                 """)
                 cur.execute("ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS forward_reason TEXT;")
+                # Password-change timestamps let us invalidate JWTs that were
+                # issued before a password reset (see app.auth.assert_token_fresh).
+                cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ;")
+                cur.execute("ALTER TABLE agencies ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ;")
+                cur.execute("ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ;")
+                # Fee exemption is an entitlement, so it must be a deliberate
+                # admin grant — never inferred from the self-declared agency_type
+                # the applicant typed into the public registration form.
+                cur.execute("ALTER TABLE agencies ADD COLUMN IF NOT EXISTS fee_exempt BOOLEAN NOT NULL DEFAULT FALSE;")
+                cur.execute("ALTER TABLE agencies ADD COLUMN IF NOT EXISTS fee_exempt_granted_by UUID;")
+                cur.execute("ALTER TABLE agencies ADD COLUMN IF NOT EXISTS fee_exempt_granted_at TIMESTAMPTZ;")
+                cur.execute("ALTER TABLE agencies ADD COLUMN IF NOT EXISTS fee_exempt_reason TEXT;")
+                # Deliberately NOT backfilled from agency_type: doing so would
+                # carry the old self-service waiver forward. Surface them instead.
+                cur.execute(
+                    "SELECT count(*) AS n FROM agencies "
+                    "WHERE LOWER(COALESCE(agency_type,'')) = 'government body' AND fee_exempt = FALSE;"
+                )
+                _pending = cur.fetchone()
+                if _pending and _pending[0]:
+                    logger.warning(
+                        "%s agency account(s) self-declared agency_type='Government Body' but have no "
+                        "fee exemption. Fees now apply to them until a super admin grants the exemption "
+                        "explicitly via PATCH /api/admin/agencies/{id}/fee-exemption.",
+                        _pending[0],
+                    )
+
+                # Session revocation list, so logout actually ends a session.
+                cur.execute("""
+                    CREATE TABLE IF NOT EXISTS revoked_tokens (
+                        jti         TEXT PRIMARY KEY,
+                        expires_at  TIMESTAMPTZ NOT NULL,
+                        revoked_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    );
+                """)
+                cur.execute("CREATE INDEX IF NOT EXISTS idx_revoked_tokens_exp ON revoked_tokens(expires_at);")
+                # A revoked token is only interesting until it would expire anyway.
+                cur.execute("DELETE FROM revoked_tokens WHERE expires_at < NOW();")
+
+                # Reviewer forward tokens are bearer credentials — give them an expiry.
+                cur.execute("ALTER TABLE forward_tokens ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;")
+                cur.execute(
+                    "UPDATE forward_tokens SET expires_at = created_at + interval '30 days' "
+                    "WHERE expires_at IS NULL;"
+                )
                 # "Unknown / Campus Not Known" — a real sentinel campus row,
                 # linked to every school, so applicants who don't know their
                 # campus can still submit a request.
@@ -140,7 +233,12 @@ def shutdown():
 
 @app.get("/")
 def root():
-    return {"message": "NMIMS Education Verification Portal API", "version": "1.0.0", "docs": "/docs"}
+    # Only advertise the docs path when the docs are actually served — pointing
+    # at a 404 is noise, and naming it at all is a hint worth withholding.
+    body = {"message": "NMIMS Education Verification Portal API"}
+    if ENABLE_API_DOCS:
+        body["docs"] = "/docs"
+    return body
 
 
 @app.get("/api/health")

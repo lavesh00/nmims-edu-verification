@@ -86,8 +86,22 @@ export const adminApi = {
 
   getAgencyDetail: (id: string) => api.get(`/admin/agencies/${id}`),
 
+  /** Fetch an agency's ID proof as a Blob (cookie auth). */
+  fetchAgencyIdProof: async (agencyId: string, attachmentId: string): Promise<Blob> => {
+    const base = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
+    const res = await fetch(`${base}/admin/agencies/${agencyId}/id-proof/${attachmentId}`, {
+      credentials: "include",
+    });
+    if (!res.ok) throw new Error("Could not open the ID proof");
+    return res.blob();
+  },
+
   updateAgency: (id: string, data: any) =>
     api.patch(`/admin/agencies/${id}/update`, data),
+
+  /** Grant or revoke an agency's fee exemption (super admin only). */
+  setAgencyFeeExemption: (id: string, feeExempt: boolean, reason: string) =>
+    api.patch(`/admin/agencies/${id}/fee-exemption`, { fee_exempt: feeExempt, reason }),
 
   approveAgency: (id: string) =>
     api.patch(`/admin/agencies/${id}/approve`),

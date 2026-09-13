@@ -10,6 +10,7 @@ import PortalFooter from "@/components/PortalFooter";
 import StatusBadge from "@/components/StatusBadge";
 import { TableSkeleton } from "@/components/LoadingSkeleton";
 import EmptyState from "@/components/EmptyState";
+import { useDocumentViewer } from "@/hooks/useDocumentViewer";
 import { formatDate as sharedFormatDate } from "@/lib/statusUtils";
 import DashboardAnalytics from "@/components/admin/DashboardAnalytics";
 
@@ -21,6 +22,7 @@ const AdminDashboardPage = () => {
   const [verificationRequests, setVerificationRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<TabType>("dashboard");
+  const { viewDocument, viewerElement } = useDocumentViewer();
 
   // Dashboard filters
   const [filters, setFilters] = useState({ from_date: "", to_date: "", school_id: "", sap_no: "", name: "", status: "" });
@@ -154,23 +156,39 @@ const AdminDashboardPage = () => {
     navigate("/");
   };
 
-  const handleDownloadIdProof = async (agencyId: string, idProofId: string, filename: string) => {
-    try {
-      const base = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
-      const res = await fetch(`${base}/admin/agencies/${agencyId}/id-proof/${idProofId}`, {
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error("Download failed");
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = filename || "id-proof";
-      link.click();
-      URL.revokeObjectURL(url);
-    } catch (err: any) {
-      toast({ title: "Download Failed", description: err.message || "Could not download file", variant: "destructive" });
+  const handleSetFeeExemption = async (agencyId: string, grant: boolean) => {
+    const reason = grant
+      ? window.prompt(
+          "Why is this agency exempt from verification fees? " +
+          "This is recorded against your account.",
+        )
+      : window.prompt("Why is the exemption being revoked?") ?? "";
+    if (grant && !reason?.trim()) {
+      toast({ title: "Reason required", description: "A fee exemption must be justified.", variant: "destructive" });
+      return;
     }
+    try {
+      await adminApi.setAgencyFeeExemption(agencyId, grant, reason || "");
+      toast({
+        title: grant ? "Exemption granted" : "Exemption revoked",
+        description: grant
+          ? "This agency's verification requests are now free of charge."
+          : "Standard fees now apply to this agency.",
+      });
+      const detail = await adminApi.getAgencyDetail(agencyId);
+      setSelectedAgency(detail);
+      fetchAgencies();
+    } catch (err: any) {
+      toast({ title: "Could not update", description: err.message, variant: "destructive" });
+    }
+  };
+
+  const handleViewIdProof = (agencyId: string, idProofId: string, filename: string) => {
+    viewDocument({
+      title: "Agency ID Proof",
+      filename: filename || "id-proof",
+      load: () => adminApi.fetchAgencyIdProof(agencyId, idProofId),
+    });
   };
 
   const formatDate = sharedFormatDate;
@@ -770,14 +788,56 @@ const AdminDashboardPage = () => {
                                 <div className="flex items-center gap-3 mt-2">
                                   <span className="text-sm text-muted-foreground">{selectedAgency.idProof.originalName} ({(selectedAgency.idProof.fileSize / 1024).toFixed(1)} KB)</span>
                                   <button
-                                    onClick={() => handleDownloadIdProof(selectedAgency.id, selectedAgency.idProof.id, selectedAgency.idProof.originalName || "id-proof")}
+                                    onClick={() => handleViewIdProof(selectedAgency.id, selectedAgency.idProof.id, selectedAgency.idProof.originalName || "id-proof")}
                                     className="btn-primary btn-sm"
                                   >
-                                    View / Download
+                                    View
                                   </button>
                                 </div>
                               ) : (
                                 <p className="text-sm text-muted-foreground mt-1">No ID proof uploaded</p>
+                              )}
+                            </div>
+
+                            {/* Fee exemption — the ONLY thing that makes an agency's
+                                verifications free. Deliberately separate from the
+                                self-declared "Agency Type" field above. */}
+                            <div className="pt-4 border-t">
+                              <label className="form-label font-semibold">Fee Exemption</label>
+                              <div className="mt-2 flex flex-wrap items-center gap-3">
+                                <span className={selectedAgency.feeExempt ? "status-inprocess" : "status-completed"}>
+                                  {selectedAgency.feeExempt ? "Exempt — verifications are free" : "Standard fees apply"}
+                                </span>
+                                {isSuperAdmin && (
+                                  selectedAgency.feeExempt ? (
+                                    <button
+                                      onClick={() => handleSetFeeExemption(selectedAgency.id, false)}
+                                      className="btn-secondary btn-sm"
+                                    >
+                                      Revoke exemption
+                                    </button>
+                                  ) : (
+                                    <button
+                                      onClick={() => handleSetFeeExemption(selectedAgency.id, true)}
+                                      className="btn-secondary btn-sm"
+                                    >
+                                      Grant exemption
+                                    </button>
+                                  )
+                                )}
+                              </div>
+                              {selectedAgency.feeExempt && selectedAgency.feeExemptReason && (
+                                <p className="text-xs text-muted-foreground mt-2">
+                                  Reason: {selectedAgency.feeExemptReason}
+                                  {selectedAgency.feeExemptGrantedAt
+                                    ? ` (granted ${formatDate(selectedAgency.feeExemptGrantedAt)})`
+                                    : ""}
+                                </p>
+                              )}
+                              {!isSuperAdmin && (
+                                <p className="text-xs text-muted-foreground mt-2">
+                                  Only a super admin can change this.
+                                </p>
                               )}
                             </div>
 
@@ -1203,6 +1263,7 @@ const AdminDashboardPage = () => {
         )}
       </main>
       <PortalFooter />
+      {viewerElement}
     </div>
   );
 };

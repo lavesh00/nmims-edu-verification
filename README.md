@@ -9,7 +9,7 @@ A full-stack web application for SVKM's NMIMS University to manage education ver
 | Frontend | React 18, TypeScript, Vite, Tailwind CSS, Shadcn/UI |
 | Backend | Python 3.11+, FastAPI, Uvicorn |
 | Database | PostgreSQL 14+ |
-| Auth | JWT (python-jose), bcrypt |
+| Auth | JWT (PyJWT), bcrypt |
 | Payments | GrayQuest Payment Gateway |
 | File Storage | Local filesystem (backend/uploads/) |
 
@@ -18,11 +18,34 @@ A full-stack web application for SVKM's NMIMS University to manage education ver
 ```
 nmims-veriedu/
   frontend/          # React + Vite SPA
+    src/
+      api/           # Typed API client (one module per backend router)
+      components/    # Shared UI, incl. DocumentViewer
+      context/       # AuthContext — session state
+      hooks/         # useDocumentViewer and friends
+      pages/         # One component per route (lazy-loaded)
   backend/           # Python FastAPI server
+    app/
+      routes/        # auth, master, verification, payment, admin
+      services/      # fee, email, GrayQuest gateway
+      security.py    # Shared upload/identifier/password controls
+      rate_limit.py  # Single shared limiter
+    tests/           # pytest suite
   README.md
   ARCHITECTURE.md
   MODULES.md
 ```
+
+### Frontend architecture
+
+Routes are **code-split**. Only the landing page is bundled eagerly; the other
+14 routes load on demand via `React.lazy`, so a visitor on the login screen does
+not download the admin dashboard. The production build emits ~27 chunks with an
+entry of roughly 185 kB (≈60 kB gzipped).
+
+Adding a page? Register it in `src/App.tsx` as
+`const MyPage = lazy(() => import("./pages/MyPage"))` — the `Suspense` boundary
+around `<Routes>` handles the loading state.
 
 ## Prerequisites
 
@@ -83,20 +106,31 @@ The app will be available at `http://localhost:8080`.
 
 ### Default Credentials
 
-The seed script creates an `admin` super-admin account. The password is read from the `ADMIN_DEFAULT_PASSWORD` environment variable; if unset, a random password is generated and printed to the console on first run.
+The seed script creates an `admin` super-admin account on **first run only**. Its
+password comes from `ADMIN_DEFAULT_PASSWORD`; if that is unset, a random password
+is generated and printed to the console once.
 
-Students and agencies can register via the UI.
+`ADMIN_DEFAULT_PASSWORD` is intentionally left empty in a running deployment — it
+is read only when no admin row exists, so a value sitting there afterwards is
+stale and misleading. To reset a forgotten admin password, update the row
+directly with a fresh bcrypt hash and set `password_changed_at = NOW()` (which
+also invalidates any existing session for that account).
+
+Students and agencies register through the UI. Agency accounts additionally
+require admin approval before they can sign in.
 
 ## Key Features
 
 - **Student Verification Flow**: Apply for document verification, upload marksheets and degree certificates, pay fees, track status
 - **Third-Party Agency Flow**: Register with full business details, admin approval required, submit verification requests on behalf of students
 - **Admin Dashboard**: Review and approve/reject payment and verification requests, generate verification documents, manage agency registrations, download reports
+- **In-Portal Document Viewer**: Marksheets, degree certificates, verification confirmations, rejection letters, invoices and agency ID proofs open in a viewer inside the portal (PDFs and images render inline; other formats offer a download)
 - **GrayQuest Payment Integration**: Real payment gateway with webhook support, status polling, and invoice generation
 - **Fee Calculation**: Dynamic fee based on passing year and request type (Regular/Urgent), 18% GST included
 - **Master Data**: 24+ NMIMS schools, 8 campuses, 370+ programmes seeded from official course list
 - **Analytics Dashboard**: KPI cards, charts, and date filters for verification statistics
 - **Super Admin Controls**: Admin and agency management with delete capability and confirmation dialogs
+- **Fee Exemptions**: A super admin can mark an agency fee-exempt (government bodies, MoU partners). Requires a written reason and is recorded against the granting admin. Agencies cannot self-declare this.
 
 ## Environment Variables
 
@@ -112,7 +146,7 @@ DATABASE_URL=postgresql://postgres:postgres@localhost:5432/nmims
 JWT_SECRET=<strong-random-secret-min-32-chars>   # REQUIRED: >=32 chars, app refuses to start without it in production
 JWT_ALGORITHM=HS256
 JWT_EXPIRATION_HOURS=24
-ENVIRONMENT=development           # Set to "production" to enforce strict JWT_SECRET validation
+ENVIRONMENT=development           # Unrecognised values are treated as production (fail-closed)
 
 # ── File Uploads ──
 UPLOAD_DIR=./uploads
@@ -136,11 +170,19 @@ GQ_API_KEY=<your-gq-api-key>
 GQ_AUTH_HEADER=Basic <base64-encoded-credentials>
 GQ_SLUG=svkm-nmims-all-vile-parle
 GQ_WEBHOOK_URL=<your-production-webhook-url>
-GQ_WEBHOOK_ALLOWED_IPS=<comma-separated-ips>   # Required in production
-GQ_WEBHOOK_SECRET=<shared-secret>              # Optional HMAC verification
+GQ_WEBHOOK_ALLOWED_IPS=<ips-or-cidrs>          # Required in production (e.g. 203.0.113.0/24)
+GQ_WEBHOOK_SECRET=<shared-secret>              # Required in production (HMAC verification)
 
-# ── Frontend URL (for email links) ──
+# ── Frontend URL (for email links and payment redirects) ──
+# Must be an absolute http(s) URL — the app refuses to start otherwise.
 FRONTEND_URL=http://localhost:8080
+
+# ── API docs ──
+ENABLE_API_DOCS=false             # Swagger/ReDoc/openapi.json; defaults to on only in development
+
+# ── Rate limiting ──
+RATE_LIMIT_STORAGE_URI=           # e.g. redis://localhost:6379/0 — required if you run >1 uvicorn worker
+RATE_LIMIT_DEFAULT=60/minute      # global per-IP ceiling; per-route limits on auth/public endpoints are fixed in code
 ```
 
 > **Email notes:**
@@ -156,15 +198,82 @@ VITE_API_URL=http://localhost:8000/api
 
 ## API Documentation
 
-Once the backend is running, visit `http://localhost:8000/docs` for interactive Swagger API documentation.
+With the backend running in development, interactive Swagger docs are at
+`http://localhost:8000/docs` (ReDoc at `/redoc`, schema at `/openapi.json`).
+
+These are **disabled outside development**, since they enumerate every endpoint
+and schema to anonymous callers. Set `ENABLE_API_DOCS=true` to turn them on
+deliberately in another environment.
 
 ## Scripts
 
 ### Backend
 - `uvicorn app.main:app --reload` - Start dev server
 - `python -m app.db.seed` - Run migrations and seed data
+- `python -m pytest tests/` - Run the test suite
 
 ### Frontend
-- `npm run dev` - Start dev server
-- `npm run build` - Production build
+- `npm run dev` - Start dev server (Vite, port 8080)
+- `npm run build` - Production build into `frontend/dist/`
+- `npm run preview` - Serve the production build locally
 - `npm run lint` - Run ESLint
+- `npx tsc --noEmit -p tsconfig.app.json` - Type-check without emitting
+
+## Testing
+
+```bash
+cd backend && python -m pytest tests/ -q      # full suite
+cd frontend && npx tsc --noEmit -p tsconfig.app.json && npm run lint
+```
+
+The backend suite covers PDF generation plus a regression set that pins
+previously-fixed issues — object ownership, role gating, session revocation, fee
+entitlement, upload validation and identifier handling. It needs no database:
+the DB dependency is overridden in the fixtures.
+
+If you change how a response is shaped or who may call an endpoint, add a case
+there so the boundary stays pinned.
+
+## Deploying the backend
+
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-server-header
+```
+
+Set `ENVIRONMENT=production` (anything unrecognised is treated as production, so
+a typo fails safe rather than silently relaxing cookie flags and the webhook
+allowlist).
+
+> **Do not** pass `--forwarded-allow-ips="*"`. Uvicorn would then trust the
+> `X-Forwarded-For` header from any client, letting an attacker spoof their IP
+> and bypass both rate limiting and the GrayQuest webhook IP allowlist. Leave it
+> at the default, or set it to your reverse proxy's address only.
+
+Running more than one worker? Point `RATE_LIMIT_STORAGE_URI` at Redis first —
+in-memory counters are per-process, so N workers multiply every limit by N.
+
+## Deploying the frontend
+
+`npm run build` produces a static bundle in `frontend/dist/`. Serve that
+directory with any static web server or CDN — it needs no Node runtime.
+
+Two things to get right:
+
+**1. Build with the correct API URL.** `VITE_API_URL` is baked in at build time,
+not read at runtime. Vite's `.env.local` overrides `.env` in *every* mode,
+including `build`, so a local-development override will silently end up in a
+production bundle. Remove or rename `frontend/.env.local` before building for
+deployment, then confirm:
+
+```bash
+grep -o 'https\?://[^"]*/api' dist/assets/index-*.js   # expect your production API URL
+```
+
+**2. Serve the built assets, not the dev server.** Never run `npm run dev` in
+production: it serves raw `.tsx` source, the React Refresh runtime, and an HMR
+websocket. A correct production deployment returns 404 for `/@vite/client`,
+`/@react-refresh` and `/src/*`.
+
+Single-page routing needs a catch-all rewrite to `/index.html` so deep links such
+as `/admin/dashboard` resolve. `frontend/vercel.json` carries this (plus security
+headers) for Vercel; mirror it in nginx with `try_files $uri /index.html;`.

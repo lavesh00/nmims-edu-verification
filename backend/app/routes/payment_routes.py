@@ -27,6 +27,7 @@ from app.services.grayquest_service import (
     verify_webhook_signature,
 )
 from app.services.email_service import send_tracking_email
+from app.rate_limit import limiter
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +52,7 @@ def _assert_payment_ownership(conn, verification_id: str, current_user: dict):
     """Raise 403 if the current user does not own the verification request."""
     req = execute_query(
         conn,
-        "SELECT agency_id, receiver_email FROM verification_requests WHERE id = %s",
+        "SELECT user_id, agency_id, receiver_email FROM verification_requests WHERE id = %s",
         (verification_id,),
         fetch_one=True,
     )
@@ -61,9 +62,20 @@ def _assert_payment_ownership(conn, verification_id: str, current_user: dict):
         if str(req.get("agency_id") or "") != current_user["id"]:
             raise HTTPException(status_code=403, detail="Access denied")
     elif current_user["type"] == "student":
-        user_email = (current_user["data"].get("email") or "").lower()
-        if (req.get("receiver_email") or "").lower() != user_email:
+        # Ownership is the owning row, full stop.
+        #
+        # This used to also accept "the account's email equals the request's
+        # receiver_email". Signup never verifies an address, so anyone could
+        # register using a victim's receiver_email and read that request's
+        # payment record — amount, transaction id, invoice number — with only
+        # the verification id, which leaks through the payment-redirect URL.
+        # Anonymous requests (user_id IS NULL) are reached through the public
+        # endpoints, which are authenticated by tracking number + email, so
+        # nothing legitimate needs the weaker factor.
+        if str(req.get("user_id") or "") != current_user["id"]:
             raise HTTPException(status_code=403, detail="Access denied")
+    else:
+        raise HTTPException(status_code=403, detail="Access denied")
 
 
 def _send_tracking_email_if_success(verification_id: str, amount: float, conn):
@@ -176,7 +188,13 @@ def _create_gq_payment(conn, req: dict, customer_first: str, customer_last: str,
             request_type=req.get("request_type") or "Regular",
         )
     except RuntimeError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        # grayquest_service raises RuntimeError with gateway/transport detail
+        # that may name internal hosts — log it, return a safe message.
+        logger.error("Payment order creation failed for verification %s: %s", verification_id, e)
+        raise HTTPException(
+            status_code=400,
+            detail="Could not start the payment. Please check the contact details on the request and try again.",
+        )
 
     redirect_url = gq_resp.get("data", {}).get("redirection_url", "")
     if not redirect_url:
@@ -205,7 +223,8 @@ def _create_gq_payment(conn, req: dict, customer_first: str, customer_last: str,
 # ── Public (Student) Initiate ───────────────────────────────
 
 @router.post("/initiate-public", response_model=InitiatePaymentResponse)
-def initiate_payment_public(data: InitiatePayment, conn=Depends(get_db)):
+@limiter.limit("10/minute")
+def initiate_payment_public(request: Request, data: InitiatePayment, conn=Depends(get_db)):
     """Create GQ payment for anonymous student submissions.
     Returns redirect_url to send the user to GrayQuest hosted payment page.
     """
@@ -232,10 +251,17 @@ def initiate_payment(data: InitiatePayment, current_user=Depends(get_current_use
     """Create GQ payment for agency-submitted requests.
     Customer details = agency employee details.
     """
+    # Broken object-level authorization otherwise: any authenticated agency or
+    # student could initiate a payment against *any* verification_id, pushing a
+    # stranger's PII into a gateway order and — for zero-amount (government
+    # exempt) requests — advancing their application straight to
+    # PAYMENT_APPROVED. Every other payment endpoint already asserts ownership.
+    _assert_payment_ownership(conn, data.verification_id, current_user)
     req = _get_verification_with_details(conn, data.verification_id)
 
-    # For agencies: customer = agency employee who submitted
-    user_info = current_user.get("user", {}) if isinstance(current_user, dict) else {}
+    # For agencies: customer = agency employee who submitted. The principal
+    # dependency returns the account row under "data" (not "user").
+    user_info = current_user.get("data") or {}
     customer_first = user_info.get("contact_first_name") or user_info.get("first_name") or req["first_name"]
     customer_last = user_info.get("contact_last_name") or user_info.get("last_name") or req["last_name"]
     customer_email = user_info.get("contact_email") or user_info.get("email") or req.get("receiver_email") or ""
@@ -253,7 +279,9 @@ def initiate_payment(data: InitiatePayment, current_user=Depends(get_current_use
 # ── Payment Status Verification ─────────────────────────────
 
 @router.get("/verify-status")
+@limiter.limit("30/minute")
 def verify_payment_status(
+    request: Request,
     ref: str = Query(...),
     vid: str = Query(...),
     conn=Depends(get_db),
@@ -374,7 +402,9 @@ def verify_payment_status(
 # ── Resolve Payment by GQ Application Code ────────────────
 
 @router.get("/resolve-gq")
+@limiter.limit("30/minute")
 def resolve_gq_payment(
+    request: Request,
     mihpayid: str = Query(..., description="GQ application code from redirect URL"),
     vid: Optional[str] = Query(default=None, description="Verification ID (from sessionStorage)"),
     conn=Depends(get_db),
@@ -570,6 +600,20 @@ async def grayquest_webhook(request: Request, background_tasks: BackgroundTasks,
     verification_id = str(payment["verification_id"])
 
     if event == "dt.payment.captured":
+        # Never let a capture event mark a request paid for less than it owes.
+        # The amount is decided server-side at order creation; the webhook only
+        # confirms it. A short-pay would otherwise unlock the full service.
+        expected = float(payment["amount"])
+        try:
+            received = float(payment_amount)
+        except (TypeError, ValueError):
+            received = None
+        if received is None or received + 0.01 < expected:
+            logger.error(
+                "GQ webhook amount mismatch for ref=%s: expected %s, received %r — not marking paid",
+                reference_id, expected, payment_amount,
+            )
+            return {"status": "ok", "message": "Amount mismatch — logged, not processed"}
         execute_query(
             conn,
             """UPDATE payments SET
@@ -711,7 +755,8 @@ def check_payment_status_from_gq(verification_id: str, current_user=Depends(get_
             reference_id=payment.get("gq_reference_id") or "",
         )
     except RuntimeError as e:
-        raise HTTPException(status_code=502, detail=str(e))
+        logger.error("GQ status fetch failed for verification %s: %s", verification_id, e)
+        raise HTTPException(status_code=502, detail="Payment gateway is unavailable. Please try again shortly.")
 
     # GQ returns `data` as a list (no ref filter) or a single object (with ref filter)
     raw_data = gq_data.get("data")
@@ -748,9 +793,11 @@ def check_payment_status_from_gq(verification_id: str, current_user=Depends(get_
         _generate_invoice_number(conn, str(payment["id"]))
         _send_tracking_email_if_success(verification_id, float(payment["amount"]), conn)
 
+    # Response minimisation: the raw gateway payload carried gateway-internal
+    # fields the browser has no use for. Return only the resolved status.
     return {
         "localStatus": "completed" if paid else payment["payment_status"],
-        "gqResponse": gq_data,
+        "gatewayStatus": "PAID" if paid else "PENDING",
     }
 
 
@@ -764,6 +811,7 @@ def get_payment_history(verification_id: str, current_user=Depends(get_current_u
         conn,
         "SELECT * FROM payments WHERE verification_id = %s ORDER BY created_at DESC",
         (verification_id,),
+        fetch_all=True,
     )
     if not rows:
         raise HTTPException(status_code=404, detail="No payments found")

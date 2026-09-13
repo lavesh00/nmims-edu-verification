@@ -8,6 +8,7 @@ import PortalFooter from "@/components/PortalFooter";
 import StatusBadge from "@/components/StatusBadge";
 import { TableSkeleton } from "@/components/LoadingSkeleton";
 import EmptyState from "@/components/EmptyState";
+import { useDocumentViewer } from "@/hooks/useDocumentViewer";
 import { formatDate } from "@/lib/statusUtils";
 
 const UserDashboardPage = () => {
@@ -15,6 +16,7 @@ const UserDashboardPage = () => {
   const { user, logout: authLogout } = useAuth();
   const [userRequests, setUserRequests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const { viewDocument, viewerElement } = useDocumentViewer();
 
   useEffect(() => {
     const fetchRequests = async () => {
@@ -42,33 +44,20 @@ const UserDashboardPage = () => {
     navigate("/");
   };
 
-  const handleDownloadAttachment = async (requestId: string, attachmentId: string, filename: string) => {
-    try {
-      const blob = await verificationApi.downloadAttachment(requestId, attachmentId);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = filename || "document";
-      link.click();
-      URL.revokeObjectURL(url);
-    } catch (err: any) {
-      toast({ title: "Download Failed", description: err.message || "Could not download file", variant: "destructive" });
-    }
+  const handleViewAttachment = (requestId: string, attachmentId: string, title: string, filename: string) => {
+    viewDocument({
+      title,
+      filename,
+      load: () => verificationApi.downloadAttachment(requestId, attachmentId),
+    });
   };
 
-  const handleDownloadInvoice = async (requestId: string) => {
-    try {
-      const blob = await verificationApi.downloadInvoice(requestId);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `invoice-${requestId.substring(0, 8)}.pdf`;
-      link.click();
-      URL.revokeObjectURL(url);
-      toast({ title: "Invoice Downloaded", description: "Invoice has been downloaded successfully." });
-    } catch (err: any) {
-      toast({ title: "Download Failed", description: err.message || "Could not download invoice", variant: "destructive" });
-    }
+  const handleViewInvoice = (requestId: string) => {
+    viewDocument({
+      title: "Tax Invoice",
+      filename: `invoice-${requestId.substring(0, 8)}.pdf`,
+      load: () => verificationApi.downloadInvoice(requestId),
+    });
   };
 
   return (
@@ -127,14 +116,14 @@ const UserDashboardPage = () => {
                     <td>
                       {req.approvedDocument ? (
                         <button
-                          onClick={() => handleDownloadAttachment(req.id, req.approvedDocument.id, req.approvedDocument.originalName || "confirmation")}
+                          onClick={() => handleViewAttachment(req.id, req.approvedDocument.id, "Verification Confirmation", req.approvedDocument.originalName || "confirmation.pdf")}
                           className="text-success underline hover:opacity-80 font-medium text-xs"
                         >
                           Confirmation
                         </button>
                       ) : req.rejectionDocument ? (
                         <button
-                          onClick={() => handleDownloadAttachment(req.id, req.rejectionDocument.id, req.rejectionDocument.originalName || "rejection")}
+                          onClick={() => handleViewAttachment(req.id, req.rejectionDocument.id, "Rejection Letter", req.rejectionDocument.originalName || "rejection.pdf")}
                           className="text-destructive underline hover:opacity-80 font-medium text-xs"
                         >
                           Rejection
@@ -145,10 +134,10 @@ const UserDashboardPage = () => {
                     </td>
                     <td>
                       <button
-                        onClick={() => handleDownloadInvoice(req.id)}
+                        onClick={() => handleViewInvoice(req.id)}
                         className="btn-primary btn-sm"
                       >
-                        Download
+                        View
                       </button>
                     </td>
                   </tr>
@@ -160,6 +149,7 @@ const UserDashboardPage = () => {
       </main>
 
       <PortalFooter />
+      {viewerElement}
     </div>
   );
 };

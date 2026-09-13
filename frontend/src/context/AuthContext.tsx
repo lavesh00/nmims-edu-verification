@@ -43,8 +43,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  const setAuth = useCallback((_token: string, userData: any) => {
-    // Token lives in the httpOnly cookie set by the server — no localStorage needed.
+  const setAuth = useCallback((userData: any) => {
+    // The session lives in the httpOnly cookie the server sets on login/signup.
+    // No token is stored client-side, and the server no longer returns one in
+    // the response body, so there is nothing JS-readable to capture.
     setUser(userData);
   }, []);
 
@@ -90,7 +92,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = async (email: string, password: string) => {
     const res = await authApi.login({ email, password });
     const u = res.user;
-    setAuth(res.access_token, {
+    setAuth({
       id: u.id,
       email: u.email,
       firstName: u.firstName,
@@ -103,7 +105,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const adminLogin = async (username: string, password: string) => {
     const res = await authApi.adminLogin({ username, password });
     const u = res.user;
-    setAuth(res.access_token, {
+    setAuth({
       id: u.id,
       username: u.username,
       fullName: u.fullName,
@@ -116,7 +118,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const agencyLogin = async (email: string, password: string) => {
     const res = await authApi.agencyLogin({ email, password });
     const u = res.user;
-    setAuth(res.access_token, {
+    setAuth({
       id: u.id,
       email: u.contactEmail,
       contactFirstName: u.contactFirstName,
@@ -138,7 +140,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }) => {
     const res = await authApi.signup(data);
     const u = res.user;
-    setAuth(res.access_token, {
+    setAuth({
       id: u.id,
       email: u.email,
       firstName: u.firstName,
