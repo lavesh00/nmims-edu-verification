@@ -18,11 +18,34 @@ A full-stack web application for SVKM's NMIMS University to manage education ver
 ```
 nmims-veriedu/
   frontend/          # React + Vite SPA
+    src/
+      api/           # Typed API client (one module per backend router)
+      components/    # Shared UI, incl. DocumentViewer
+      context/       # AuthContext — session state
+      hooks/         # useDocumentViewer and friends
+      pages/         # One component per route (lazy-loaded)
   backend/           # Python FastAPI server
+    app/
+      routes/        # auth, master, verification, payment, admin
+      services/      # fee, email, GrayQuest gateway
+      security.py    # Shared upload/identifier/password controls
+      rate_limit.py  # Single shared limiter
+    tests/           # pytest suite
   README.md
   ARCHITECTURE.md
   MODULES.md
 ```
+
+### Frontend architecture
+
+Routes are **code-split**. Only the landing page is bundled eagerly; the other
+14 routes load on demand via `React.lazy`, so a visitor on the login screen does
+not download the admin dashboard. The production build emits ~27 chunks with an
+entry of roughly 185 kB (≈60 kB gzipped).
+
+Adding a page? Register it in `src/App.tsx` as
+`const MyPage = lazy(() => import("./pages/MyPage"))` — the `Suspense` boundary
+around `<Routes>` handles the loading state.
 
 ## Prerequisites
 
@@ -83,9 +106,18 @@ The app will be available at `http://localhost:8080`.
 
 ### Default Credentials
 
-The seed script creates an `admin` super-admin account. The password is read from the `ADMIN_DEFAULT_PASSWORD` environment variable; if unset, a random password is generated and printed to the console on first run.
+The seed script creates an `admin` super-admin account on **first run only**. Its
+password comes from `ADMIN_DEFAULT_PASSWORD`; if that is unset, a random password
+is generated and printed to the console once.
 
-Students and agencies can register via the UI.
+`ADMIN_DEFAULT_PASSWORD` is intentionally left empty in a running deployment — it
+is read only when no admin row exists, so a value sitting there afterwards is
+stale and misleading. To reset a forgotten admin password, update the row
+directly with a fresh bcrypt hash and set `password_changed_at = NOW()` (which
+also invalidates any existing session for that account).
+
+Students and agencies register through the UI. Agency accounts additionally
+require admin approval before they can sign in.
 
 ## Key Features
 
@@ -166,27 +198,82 @@ VITE_API_URL=http://localhost:8000/api
 
 ## API Documentation
 
-Once the backend is running, visit `http://localhost:8000/docs` for interactive Swagger API documentation.
+With the backend running in development, interactive Swagger docs are at
+`http://localhost:8000/docs` (ReDoc at `/redoc`, schema at `/openapi.json`).
+
+These are **disabled outside development**, since they enumerate every endpoint
+and schema to anonymous callers. Set `ENABLE_API_DOCS=true` to turn them on
+deliberately in another environment.
 
 ## Scripts
 
 ### Backend
 - `uvicorn app.main:app --reload` - Start dev server
 - `python -m app.db.seed` - Run migrations and seed data
-- `python -m pytest tests/` - Run the test suite (includes the security regression tests)
+- `python -m pytest tests/` - Run the test suite
 
-### Production launch
+### Frontend
+- `npm run dev` - Start dev server (Vite, port 8080)
+- `npm run build` - Production build into `frontend/dist/`
+- `npm run preview` - Serve the production build locally
+- `npm run lint` - Run ESLint
+- `npx tsc --noEmit -p tsconfig.app.json` - Type-check without emitting
+
+## Testing
+
+```bash
+cd backend && python -m pytest tests/ -q      # full suite
+cd frontend && npx tsc --noEmit -p tsconfig.app.json && npm run lint
+```
+
+The backend suite covers PDF generation plus a regression set that pins
+previously-fixed issues — object ownership, role gating, session revocation, fee
+entitlement, upload validation and identifier handling. It needs no database:
+the DB dependency is overridden in the fixtures.
+
+If you change how a response is shaped or who may call an endpoint, add a case
+there so the boundary stays pinned.
+
+## Deploying the backend
 
 ```bash
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-server-header
 ```
+
+Set `ENVIRONMENT=production` (anything unrecognised is treated as production, so
+a typo fails safe rather than silently relaxing cookie flags and the webhook
+allowlist).
 
 > **Do not** pass `--forwarded-allow-ips="*"`. Uvicorn would then trust the
 > `X-Forwarded-For` header from any client, letting an attacker spoof their IP
 > and bypass both rate limiting and the GrayQuest webhook IP allowlist. Leave it
 > at the default, or set it to your reverse proxy's address only.
 
-### Frontend
-- `npm run dev` - Start dev server
-- `npm run build` - Production build
-- `npm run lint` - Run ESLint
+Running more than one worker? Point `RATE_LIMIT_STORAGE_URI` at Redis first —
+in-memory counters are per-process, so N workers multiply every limit by N.
+
+## Deploying the frontend
+
+`npm run build` produces a static bundle in `frontend/dist/`. Serve that
+directory with any static web server or CDN — it needs no Node runtime.
+
+Two things to get right:
+
+**1. Build with the correct API URL.** `VITE_API_URL` is baked in at build time,
+not read at runtime. Vite's `.env.local` overrides `.env` in *every* mode,
+including `build`, so a local-development override will silently end up in a
+production bundle. Remove or rename `frontend/.env.local` before building for
+deployment, then confirm:
+
+```bash
+grep -o 'https\?://[^"]*/api' dist/assets/index-*.js   # expect your production API URL
+```
+
+**2. Serve the built assets, not the dev server.** Never run `npm run dev` in
+production: it serves raw `.tsx` source, the React Refresh runtime, and an HMR
+websocket. A correct production deployment returns 404 for `/@vite/client`,
+`/@react-refresh` and `/src/*`.
+
+Single-page routing needs a catch-all rewrite to `/index.html` so deep links such
+as `/admin/dashboard` resolve. `frontend/vercel.json` carries this (plus security
+headers) for Vercel; mirror it in nginx with `try_files $uri /index.html;`.

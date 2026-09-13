@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -7,31 +8,47 @@ import { AuthProvider } from "@/context/AuthContext";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import FlowGuard from "@/components/FlowGuard";
 
-// Public Pages
+// The landing page is the entry route for most visits, so it stays eager —
+// lazy-loading it would only add a loading flash before first paint.
 import Index from "./pages/Index";
-import VerifyDocumentPage from "./pages/VerifyDocumentPage";
-import VerificationSuccessPage from "./pages/VerificationSuccessPage";
-import TrackStatusPage from "./pages/TrackStatusPage";
-import ResubmitPage from "./pages/ResubmitPage";
-import PaymentSuccessPage from "./pages/PaymentSuccessPage";
-import PaymentFailurePage from "./pages/PaymentFailurePage";
+
+// Every other route is code-split. Previously all 15 pages were imported
+// statically, so a visitor on the login screen downloaded the admin dashboard
+// and the charting library too. This is a performance/payload change, not a
+// security control: authorization is enforced server-side regardless of which
+// chunks a browser chooses to fetch.
+
+// Public Pages
+const VerifyDocumentPage = lazy(() => import("./pages/VerifyDocumentPage"));
+const VerificationSuccessPage = lazy(() => import("./pages/VerificationSuccessPage"));
+const TrackStatusPage = lazy(() => import("./pages/TrackStatusPage"));
+const ResubmitPage = lazy(() => import("./pages/ResubmitPage"));
+const PaymentSuccessPage = lazy(() => import("./pages/PaymentSuccessPage"));
+const PaymentFailurePage = lazy(() => import("./pages/PaymentFailurePage"));
+const ResetPasswordPage = lazy(() => import("./pages/ResetPasswordPage"));
 
 // Third Party Flow
-import ThirdPartyLoginPage from "./pages/ThirdPartyLoginPage";
-import ThirdPartyRegisterPage from "./pages/ThirdPartyRegisterPage";
-import ThirdPartyDashboardPage from "./pages/ThirdPartyDashboardPage";
-import ThirdPartyApplyPage from "./pages/ThirdPartyApplyPage";
+const ThirdPartyLoginPage = lazy(() => import("./pages/ThirdPartyLoginPage"));
+const ThirdPartyRegisterPage = lazy(() => import("./pages/ThirdPartyRegisterPage"));
+const ThirdPartyDashboardPage = lazy(() => import("./pages/ThirdPartyDashboardPage"));
+const ThirdPartyApplyPage = lazy(() => import("./pages/ThirdPartyApplyPage"));
 
 // Admin Flow
-import AdminLoginPage from "./pages/AdminLoginPage";
-import AdminDashboardPage from "./pages/AdminDashboardPage";
-import AdminVerificationPage from "./pages/AdminVerificationPage";
-import AdminReportsPage from "./pages/AdminReportsPage";
+const AdminLoginPage = lazy(() => import("./pages/AdminLoginPage"));
+const AdminDashboardPage = lazy(() => import("./pages/AdminDashboardPage"));
+const AdminVerificationPage = lazy(() => import("./pages/AdminVerificationPage"));
+const AdminReportsPage = lazy(() => import("./pages/AdminReportsPage"));
 
-import ResetPasswordPage from "./pages/ResetPasswordPage";
-import NotFound from "./pages/NotFound";
+const NotFound = lazy(() => import("./pages/NotFound"));
 
 const queryClient = new QueryClient();
+
+/** Shown while a route's chunk is being fetched. */
+const RouteFallback = () => (
+  <div className="min-h-screen flex items-center justify-center">
+    <p className="text-muted-foreground">Loading...</p>
+  </div>
+);
 
 const App = () => (
   <QueryClientProvider client={queryClient}>
@@ -41,6 +58,7 @@ const App = () => (
         <Sonner />
 
         <BrowserRouter>
+          <Suspense fallback={<RouteFallback />}>
           <Routes>
             {/* Landing - No login required */}
             <Route path="/" element={<Index />} />
@@ -131,6 +149,7 @@ const App = () => (
             {/* Fallback */}
             <Route path="*" element={<NotFound />} />
           </Routes>
+          </Suspense>
         </BrowserRouter>
       </TooltipProvider>
     </AuthProvider>
