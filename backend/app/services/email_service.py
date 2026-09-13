@@ -291,7 +291,7 @@ def send_password_reset_email(to_email: str, user_name: str, token: str):
     html = f"""
     <html><body style="font-family: Arial, sans-serif; margin: 20px;">
     <h2 style="color: #8B0000;">SVKM's NMIMS - Password Reset</h2>
-    <p>Dear {user_name},</p>
+    <p>Dear {_e(user_name)},</p>
     <p>We received a request to reset your password for the NMIMS Education Verification Portal.</p>
     <p>Click the button below to set a new password:</p>
     <div style="text-align: center; margin: 24px 0;">

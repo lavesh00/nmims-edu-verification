@@ -13,7 +13,7 @@ class UserSignup(BaseModel):
     last_name: str = Field(..., min_length=1, max_length=100)
     email: EmailStr
     phone: Optional[str] = None
-    password: str = Field(..., min_length=6)
+    password: str = Field(..., min_length=8, max_length=128)
 
 
 class UserLogin(BaseModel):
@@ -43,7 +43,7 @@ class AgencyRegister(BaseModel):
     contact_email: EmailStr
     contact_mobile: str = Field(..., min_length=10, max_length=20)
     contact_alternate_phone: Optional[str] = None
-    password: str = Field(..., min_length=6)
+    password: str = Field(..., min_length=8, max_length=128)
 
 
 class AgencyLogin(BaseModel):
@@ -201,6 +201,12 @@ class AgencyReject(BaseModel):
     remarks: str = Field(..., min_length=1)
 
 
+class AgencyFeeExemption(BaseModel):
+    """Grant/revoke the zero-fee entitlement. Super admin only."""
+    fee_exempt: bool
+    reason: Optional[str] = Field(default=None, max_length=500)
+
+
 class ReportParams(BaseModel):
     status: Optional[str] = None
     from_date: Optional[str] = None
@@ -228,7 +234,7 @@ class AgencyOut(BaseModel):
 
 class AdminCreate(BaseModel):
     username: str = Field(..., min_length=3, max_length=100)
-    password: str = Field(..., min_length=6)
+    password: str = Field(..., min_length=8, max_length=128)
     full_name: str = Field(..., min_length=1, max_length=200)
     email: Optional[EmailStr] = None
     role: str = "admin"

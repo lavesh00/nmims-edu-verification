@@ -28,6 +28,35 @@ export const verificationApi = {
     return res.blob();
   },
 
+  /** Fetch an attachment as a Blob using tracking credentials (public flow). */
+  fetchAttachmentForTracking: async (
+    requestId: string,
+    attachmentId: string,
+    trackingNumber: string,
+    email: string,
+    forwardToken?: string,
+  ): Promise<Blob> => {
+    const res = await fetch(
+      verificationApi.getAttachmentUrlForTracking(requestId, attachmentId, trackingNumber, email, forwardToken),
+    );
+    if (!res.ok) throw new Error("Could not open this document");
+    return res.blob();
+  },
+
+  /** Fetch the invoice as a Blob using tracking credentials (public flow). */
+  fetchInvoiceForTracking: async (
+    requestId: string,
+    trackingNumber: string,
+    email: string,
+    forwardToken?: string,
+  ): Promise<Blob> => {
+    const res = await fetch(
+      verificationApi.getInvoiceUrlForTracking(requestId, trackingNumber, email, forwardToken),
+    );
+    if (!res.ok) throw new Error("Could not open the invoice");
+    return res.blob();
+  },
+
   /** Build an attachment URL for the public tracking flow (no JWT, uses tracking creds). */
   getAttachmentUrlForTracking: (
     requestId: string,

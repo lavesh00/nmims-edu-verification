@@ -3,7 +3,7 @@ import io
 import os
 import uuid
 import string
-import random
+import secrets
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form, Query
 from fastapi.responses import FileResponse, StreamingResponse
@@ -16,30 +16,47 @@ from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, 
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from app.database import get_db, execute_query
 from fastapi.security import HTTPAuthorizationCredentials
-from app.auth import get_current_user_or_agency, get_current_principal, decode_token, security
+from app.auth import (
+    assert_token_fresh, assert_token_not_revoked, decode_token, get_current_principal,
+    get_current_user_or_agency, security,
+)
 from app.services.fee_service import calculate_fee
 from app.config import UPLOAD_DIR, MAX_FILE_SIZE
+from app.rate_limit import limiter
+from app.security import (
+    ALLOWED_DOC_EXTENSIONS,
+    read_upload_limited,
+    resolve_upload_path,
+    safe_mime_for,
+    sanitize_download_filename,
+    strip_control_chars,
+    valid_uuid_or_404,
+    validate_email_address,
+    validated_extension,
+)
 
-# Allowed file extensions for applicant document uploads
-_ALLOWED_DOC_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx"}
-
-# request_type values that non-admin callers may supply; "Government" is
-# never client-supplied — it is applied automatically for agencies whose
-# registered agency_type is "Government Body" (see _resolve_request_type).
+# request_type values that non-admin callers may supply. "Government" is the
+# fee-exempt type and is never client-supplied.
 _ALLOWED_PUBLIC_REQUEST_TYPES = {"Regular", "Urgent"}
-_GOVERNMENT_AGENCY_TYPE = "government body"
+
+# A rejected application can be corrected and re-reviewed without paying again.
+# Bounded so the free path cannot be used for unlimited reprocessing.
+_MAX_RESUBMISSIONS = 3
 
 
 def _resolve_request_type(current_user: dict, request_type: str) -> str:
-    """Validate a client-supplied request_type, overriding it with 'Government'
-    when the caller is an approved government agency (fee-exempt).
+    """Validate a client-supplied request_type, overriding it with the
+    fee-exempt "Government" type only for agencies a super admin has explicitly
+    granted an exemption.
 
-    Never trusts the client to self-declare 'Government' — that is determined
-    solely from the agency's own registration record.
+    This used to key off ``agency_type`` — a free-text field the applicant fills
+    in on the PUBLIC registration form. Typing "Government Body" there therefore
+    bought a permanent 100%% fee waiver, since nothing downstream re-checked the
+    claim. Entitlement now comes from ``agencies.fee_exempt``, which only
+    ``PATCH /api/admin/agencies/{id}/fee-exemption`` can set.
     """
     if current_user.get("type") == "agency":
-        agency_type = (current_user.get("data", {}).get("agency_type") or "").strip().lower()
-        if agency_type == _GOVERNMENT_AGENCY_TYPE:
+        if bool(current_user.get("data", {}).get("fee_exempt")):
             return "Government"
     if request_type not in _ALLOWED_PUBLIC_REQUEST_TYPES:
         raise HTTPException(status_code=400, detail="Invalid request_type. Allowed: Regular, Urgent")
@@ -47,9 +64,14 @@ def _resolve_request_type(current_user: dict, request_type: str) -> str:
 
 
 def _generate_tracking_number() -> str:
-    """Generate a random tracking number in format VER-XXXXXXXX (8 uppercase alphanumeric)."""
+    """Generate a random tracking number in format VER-XXXXXXXX (8 uppercase alphanumeric).
+
+    Uses ``secrets`` rather than ``random``: combined with the applicant email
+    this value authenticates the public tracking, invoice, attachment-download
+    and resubmission flows, so a predictable sequence would be a credential leak.
+    """
     chars = string.ascii_uppercase + string.digits
-    random_part = "".join(random.choices(chars, k=8))
+    random_part = "".join(secrets.choice(chars) for _ in range(8))
     return f"VER-{random_part}"
 
 router = APIRouter(prefix="/api/verification-requests", tags=["verification"])
@@ -57,20 +79,8 @@ router = APIRouter(prefix="/api/verification-requests", tags=["verification"])
 
 def _save_file(file: UploadFile, category: str) -> dict:
     """Save uploaded file to disk and return metadata."""
-    ext = os.path.splitext(file.filename or "file")[1].lower()
-    if ext not in _ALLOWED_DOC_EXTENSIONS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"File type '{ext}' not allowed. Accepted: {', '.join(sorted(_ALLOWED_DOC_EXTENSIONS))}",
-        )
-
-    contents = file.file.read()
-    if len(contents) > MAX_FILE_SIZE:
-        raise HTTPException(
-            status_code=413,
-            detail=f"File too large. Maximum size is {MAX_FILE_SIZE // (1024 * 1024)} MB.",
-        )
-
+    ext = validated_extension(file.filename, ALLOWED_DOC_EXTENSIONS)
+    contents = read_upload_limited(file)
     stored_name = f"{uuid.uuid4().hex}{ext}"
     dir_path = os.path.join(UPLOAD_DIR, category)
     os.makedirs(dir_path, exist_ok=True)
@@ -80,16 +90,27 @@ def _save_file(file: UploadFile, category: str) -> dict:
         f.write(contents)
 
     return {
-        "original_name": file.filename,
+        # Never trust the client's Content-Type: it is echoed back on download,
+        # so it is derived from the validated extension instead.
+        "original_name": sanitize_download_filename(file.filename, "document"),
         "stored_name": stored_name,
-        "mime_type": file.content_type or "application/octet-stream",
+        "mime_type": safe_mime_for(ext),
         "file_size": len(contents),
         "file_path": f"{category}/{stored_name}",
     }
 
 
-def _build_request_out(conn, req: dict) -> dict:
-    """Build full verification request response with related data."""
+def _build_request_out(conn, req: dict, include_internal: bool = False) -> dict:
+    """Build a verification request response.
+
+    ``include_internal`` gates the internal review-workflow fields (the reviewer
+    email addresses a request was forwarded to, the admin's forwarding remark,
+    and the reviewer's comment). Those describe internal staff and internal
+    handling and must never reach the external applicant, who reaches this
+    through the public tracking flow. Default is the external (minimal) view;
+    admins and the forwarded reviewer opt in. The applicant's UI already hid
+    these, but the API sent them anyway — client-side hiding is not a boundary.
+    """
     req_id = str(req["id"])
 
     # Get school/campus/programme names
@@ -163,7 +184,7 @@ def _build_request_out(conn, req: dict) -> dict:
             "invoiceNumber": payment.get("invoice_number") or "",
         }
 
-    return {
+    out = {
         "id": req_id,
         "trackingNumber": req.get("tracking_number"),
         "requesterType": req["requester_type"],
@@ -194,10 +215,6 @@ def _build_request_out(conn, req: dict) -> dict:
         "resubmissionReason": req.get("resubmission_reason"),
         "previousRejectionReason": req.get("previous_rejection_reason"),
         "agencyId": str(req["agency_id"]) if req.get("agency_id") else None,
-        "forwardedTo": req.get("forwarded_to"),
-        "forwardedToAdminId": str(req["forwarded_to_admin_id"]) if req.get("forwarded_to_admin_id") else None,
-        "forwardedDate": str(req["forwarded_date"]) if req.get("forwarded_date") else None,
-        "forwardReason": req.get("forward_reason"),
         "createdAt": str(req["created_at"]) if req.get("created_at") else None,
         "updatedAt": str(req["updated_at"]) if req.get("updated_at") else None,
         "attachments": att_list,
@@ -205,15 +222,28 @@ def _build_request_out(conn, req: dict) -> dict:
         "approvedDocument": approved_doc,
         "approvedDocuments": approved_docs,
         "rejectionDocument": rejection_doc,
-        "reviewerComment": req.get("reviewer_comment"),
-        "reviewerCommentBy": req.get("reviewer_comment_by"),
-        "reviewerCommentDate": str(req["reviewer_comment_date"]) if req.get("reviewer_comment_date") else None,
         "draftName": req.get("draft_name"),
     }
 
+    if include_internal:
+        # Internal review workflow — admins and the forwarded reviewer only.
+        out.update({
+            "forwardedTo": req.get("forwarded_to"),
+            "forwardedToAdminId": str(req["forwarded_to_admin_id"]) if req.get("forwarded_to_admin_id") else None,
+            "forwardedDate": str(req["forwarded_date"]) if req.get("forwarded_date") else None,
+            "forwardReason": req.get("forward_reason"),
+            "reviewerComment": req.get("reviewer_comment"),
+            "reviewerCommentBy": req.get("reviewer_comment_by"),
+            "reviewerCommentDate": str(req["reviewer_comment_date"]) if req.get("reviewer_comment_date") else None,
+        })
+
+    return out
+
 
 @router.post("/public")
+@limiter.limit("10/minute")
 def create_public_verification_request(
+    request: Request,
     first_name: str = Form(...),
     last_name: str = Form(...),
     student_number: str = Form(...),
@@ -235,6 +265,10 @@ def create_public_verification_request(
     """Create a verification request without authentication (anonymous student submission)."""
     if request_type not in _ALLOWED_PUBLIC_REQUEST_TYPES:
         raise HTTPException(status_code=400, detail="Invalid request_type. Allowed: Regular, Urgent")
+    # receiver_email becomes an SMTP recipient and one half of the tracking
+    # credential, so it has to be a real address with no header-injection payload.
+    receiver_email = validate_email_address(receiver_email, "receiver email")
+    contact_number = strip_control_chars(contact_number)
     # Calculate fee — always a direct student submission on this endpoint
     fee = calculate_fee(conn, year_of_passing, request_type, requester_type="student")
 
@@ -306,7 +340,9 @@ def create_public_verification_request(
 
 
 @router.get("/track")
+@limiter.limit("20/minute")
 def track_verification_request(
+    request: Request,
     tracking_number: str = Query(...),
     email: str = Query(...),
     forward_token: Optional[str] = Query(default=None),
@@ -344,13 +380,16 @@ def track_verification_request(
             fetch_one=True,
         )
     if req and _reviewer_token_ok(conn, str(req["id"]), email, forward_token):
-        return _build_request_out(conn, req)
+        # Authenticated reviewer — gets the internal view (their comment box etc.)
+        return _build_request_out(conn, req, include_internal=True)
 
     raise HTTPException(status_code=404, detail="No verification request found with that tracking number and email")
 
 
 @router.post("/reviewer-comment")
+@limiter.limit("20/minute")
 def submit_reviewer_comment(
+    request: Request,
     tracking_number: str = Form(...),
     email: str = Form(...),
     comment: str = Form(...),
@@ -385,7 +424,7 @@ def submit_reviewer_comment(
     conn.commit()
 
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (str(req["id"]),), fetch_one=True)
-    return _build_request_out(conn, req)
+    return _build_request_out(conn, req, include_internal=True)
 
 
 @router.post("")
@@ -411,6 +450,8 @@ def create_verification_request(
 ):
     """Create a new verification request with file uploads."""
     request_type = _resolve_request_type(current_user, request_type)
+    receiver_email = validate_email_address(receiver_email, "receiver email")
+    contact_number = strip_control_chars(contact_number)
     # Calculate fee — the "Pursuing" GST exemption applies only when a
     # student is submitting for themselves, never for agency submissions.
     fee = calculate_fee(conn, year_of_passing, request_type, requester_type=current_user["type"])
@@ -767,6 +808,7 @@ def delete_draft(request_id: str, current_user=Depends(get_current_user_or_agenc
 @router.get("/{request_id}")
 def get_request(request_id: str, current_user=Depends(get_current_user_or_agency), conn=Depends(get_db)):
     """Get a single verification request by ID."""
+    request_id = valid_uuid_or_404(request_id, "request")
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
     if not req:
         raise HTTPException(status_code=404, detail="Request not found")
@@ -781,22 +823,34 @@ def get_request(request_id: str, current_user=Depends(get_current_user_or_agency
 
 
 def _reviewer_token_ok(conn, verification_id: str, email: str, forward_token: Optional[str]) -> bool:
-    """Return True if reviewer access is authorized.
+    """Return True only if the caller holds a valid, unexpired forward token.
 
-    If a forward_token row exists for this (verification_id, email), the caller
-    must supply the matching token (proof-of-possession).  If no row exists yet
-    (old forwards sent before the token system), the email-in-forwarded_to check
-    is used as a backward-compatible fallback.
+    Reviewer access is proof-of-possession: being listed in ``forwarded_to`` is
+    not sufficient, because that list is visible to anyone who can already read
+    the request. There is deliberately no email-only fallback — an admin who
+    needs to restore access for a reviewer re-forwards the request, which issues
+    a fresh token.
     """
-    row = execute_query(
+    # Fetch every token ever issued for this (request, reviewer), expired
+    # included. Filtering expired rows out in SQL would make an expired link
+    # fall through to the legacy email-only branch below and fail OPEN.
+    rows = execute_query(
         conn,
-        "SELECT token FROM forward_tokens WHERE verification_id = %s AND LOWER(email) = LOWER(%s)",
+        """SELECT token, (expires_at IS NULL OR expires_at > NOW()) AS is_valid
+           FROM forward_tokens
+           WHERE verification_id = %s AND LOWER(email) = LOWER(%s)
+           ORDER BY created_at DESC""",
         (verification_id, email),
-        fetch_one=True,
+        fetch_all=True,
     )
-    if row:
-        return forward_token is not None and row["token"] == forward_token
-    return True  # backward compat: no token record → email-only check
+    if not rows or not forward_token:
+        return False
+    # Any *unexpired* token issued for this pair is accepted — re-forwarding
+    # must not invalidate a link already emailed to the same reviewer.
+    return any(
+        r["is_valid"] and secrets.compare_digest(r["token"], forward_token)
+        for r in rows
+    )
 
 
 def _authorize_request_access(
@@ -814,6 +868,7 @@ def _authorize_request_access(
       - tracking_number + email match the request (the public tracking flow).
     Raises HTTPException 401/403/404 on failure. Returns the request row.
     """
+    request_id = valid_uuid_or_404(request_id, "request")
     req = execute_query(
         conn,
         "SELECT * FROM verification_requests WHERE id = %s",
@@ -835,16 +890,36 @@ def _authorize_request_access(
             if user_type == "admin":
                 admin = execute_query(
                     conn,
-                    "SELECT id FROM admin_users WHERE id = %s AND is_active = TRUE",
+                    "SELECT id, password_changed_at FROM admin_users WHERE id = %s AND is_active = TRUE",
                     (uid,),
                     fetch_one=True,
                 )
                 if admin:
+                    assert_token_not_revoked(conn, payload)
+                    assert_token_fresh(payload, admin)
                     return req
             elif user_type == "student" and str(req.get("user_id") or "") == str(uid):
-                return req
+                owner = execute_query(
+                    conn,
+                    "SELECT id, password_changed_at FROM users WHERE id = %s AND is_active = TRUE",
+                    (uid,),
+                    fetch_one=True,
+                )
+                if owner:
+                    assert_token_not_revoked(conn, payload)
+                    assert_token_fresh(payload, owner)
+                    return req
             elif user_type == "agency" and str(req.get("agency_id") or "") == str(uid):
-                return req
+                owner = execute_query(
+                    conn,
+                    "SELECT id, password_changed_at FROM agencies WHERE id = %s AND is_active = TRUE",
+                    (uid,),
+                    fetch_one=True,
+                )
+                if owner:
+                    assert_token_not_revoked(conn, payload)
+                    assert_token_fresh(payload, owner)
+                    return req
 
     # Path 2: tracking_number + email (matches the public /track endpoint)
     if tracking_number and email:
@@ -877,6 +952,8 @@ def download_attachment(
     conn=Depends(get_db),
 ):
     """Download an attachment. Authorized via JWT (header or cookie) or tracking creds."""
+    request_id = valid_uuid_or_404(request_id, "request")
+    attachment_id = valid_uuid_or_404(attachment_id, "attachment")
     # Strict binding — no fallback that drops verification_id.
     att = execute_query(
         conn,
@@ -897,14 +974,20 @@ def download_attachment(
         forward_token=forward_token,
     )
 
-    file_path = os.path.join(UPLOAD_DIR, att["file_path"])
-    if not os.path.exists(file_path):
+    # Stored paths are server-generated; resolving through the upload root is
+    # defence in depth so a tampered row can never become an arbitrary file read.
+    file_path = resolve_upload_path(UPLOAD_DIR, att["file_path"])
+    if not os.path.isfile(file_path):
         raise HTTPException(status_code=404, detail="File not found on disk")
 
+    ext = os.path.splitext(att.get("stored_name") or att["file_path"])[1]
+    download_name = sanitize_download_filename(att.get("original_name"), "document")
+    # FileResponse's filename= yields Content-Disposition: attachment, which
+    # together with nosniff keeps any legacy mis-typed upload from rendering.
     return FileResponse(
         file_path,
-        media_type=att["mime_type"],
-        filename=att["original_name"],
+        media_type=safe_mime_for(ext),
+        filename=download_name,
     )
 
 
@@ -1147,7 +1230,9 @@ def generate_invoice(
 
 
 @router.post("/resubmit")
+@limiter.limit("10/minute")
 def resubmit_rejected_request(
+    request: Request,
     tracking_number: str = Form(...),
     email: str = Form(...),
     first_name: Optional[str] = Form(None),
@@ -1182,6 +1267,28 @@ def resubmit_rejected_request(
 
     if req["status"] != "REJECTED":
         raise HTTPException(status_code=400, detail="Only rejected applications can be resubmitted")
+
+    # A resubmission corrects a rejected application; it does not buy a second
+    # candidate. The SAP/registration number identifies who is being verified,
+    # so changing it would let one paid request be re-pointed at an unlimited
+    # series of different people, with the invoice still naming the first.
+    if student_number is not None and student_number.strip() and             student_number.strip() != (req.get("student_number") or "").strip():
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "The SAP/Registration number cannot be changed on a resubmission. "
+                "Please submit a new application for a different candidate."
+            ),
+        )
+
+    if (req.get("resubmission_count") or 0) >= _MAX_RESUBMISSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"This application has already been resubmitted {_MAX_RESUBMISSIONS} times. "
+                "Please contact the Examination Department."
+            ),
+        )
 
     req_id = str(req["id"])
     now = datetime.now(timezone.utc)

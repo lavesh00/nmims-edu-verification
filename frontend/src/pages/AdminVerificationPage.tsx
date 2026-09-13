@@ -6,7 +6,19 @@ import { verificationApi } from "@/api/verificationRequests";
 import { useAuth } from "@/context/AuthContext";
 import PortalHeader from "@/components/PortalHeader";
 import PortalFooter from "@/components/PortalFooter";
+import { useDocumentViewer } from "@/hooks/useDocumentViewer";
 import { formatDate as sharedFormatDate } from "@/lib/statusUtils";
+
+/** Human label for an attachment, preferring the category over the stored filename. */
+const documentLabel = (att: { fileCategory?: string; originalName?: string }) => {
+  switch (att.fileCategory) {
+    case "degree_certificate": return "Degree Certificate";
+    case "marksheet": return "Marksheet";
+    case "approved_document": return "Verification Confirmation";
+    case "rejection_document": return "Rejection Letter";
+    default: return att.originalName || "Document";
+  }
+};
 
 const AdminVerificationPage = () => {
   const navigate = useNavigate();
@@ -14,6 +26,7 @@ const AdminVerificationPage = () => {
   const { logout } = useAuth();
 
   const [request, setRequest] = useState<any>(null);
+  const { viewDocument, viewerElement } = useDocumentViewer();
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [action, setAction] = useState<"approved" | "not-approved" | "forward" | null>(null);
@@ -49,18 +62,12 @@ const AdminVerificationPage = () => {
     navigate("/");
   };
 
-  const handleDownloadAttachment = async (requestId: string, attachmentId: string, filename: string) => {
-    try {
-      const blob = await verificationApi.downloadAttachment(requestId, attachmentId);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = filename || "document";
-      link.click();
-      URL.revokeObjectURL(url);
-    } catch (err: any) {
-      toast({ title: "Download Failed", description: err.message || "Could not download file", variant: "destructive" });
-    }
+  const handleViewAttachment = (requestId: string, attachmentId: string, title: string, filename: string) => {
+    viewDocument({
+      title,
+      filename,
+      load: () => verificationApi.downloadAttachment(requestId, attachmentId),
+    });
   };
 
   const handleSubmit = async () => {
@@ -359,10 +366,10 @@ const AdminVerificationPage = () => {
             {attachments.map((att: any) => (
               <button
                 key={att.id || att.attachmentId}
-                onClick={() => handleDownloadAttachment(id!, att.id || att.attachmentId, att.originalName || att.fileCategory || "document")}
+                onClick={() => handleViewAttachment(id!, att.id || att.attachmentId, documentLabel(att), att.originalName || "document")}
                 className="text-primary underline mb-2 block hover:opacity-80 text-left"
               >
-                View {att.originalName || att.fileCategory || "Document"}
+                View {documentLabel(att)}
               </button>
             ))}
           </div>
@@ -371,7 +378,7 @@ const AdminVerificationPage = () => {
         {/* Fallback: if API returns flat file fields instead of attachments array */}
         {attachments.length === 0 && request.degreeCertificateId && (
           <button
-            onClick={() => handleDownloadAttachment(id!, request.degreeCertificateId, "degree-certificate")}
+            onClick={() => handleViewAttachment(id!, request.degreeCertificateId, "Degree Certificate", "degree-certificate")}
             className="text-primary underline mb-2 block hover:opacity-80 text-left"
           >
             View Degree Certificate
@@ -379,7 +386,7 @@ const AdminVerificationPage = () => {
         )}
         {attachments.length === 0 && request.marksheetId && (
           <button
-            onClick={() => handleDownloadAttachment(id!, request.marksheetId, "marksheet")}
+            onClick={() => handleViewAttachment(id!, request.marksheetId, "Marksheet", "marksheet")}
             className="text-primary underline mb-6 block hover:opacity-80 text-left"
           >
             View Marksheet
@@ -556,6 +563,7 @@ const AdminVerificationPage = () => {
       </main>
 
       <PortalFooter />
+      {viewerElement}
     </div>
   );
 };

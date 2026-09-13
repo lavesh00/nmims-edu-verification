@@ -21,11 +21,15 @@ def get_campuses(school_id: Optional[int] = Query(None), conn=Depends(get_db)):
     if school_id:
         rows = execute_query(
             conn,
-            """SELECT DISTINCT c.id, c.name
+            # The sort expression has to be in the select list for SELECT
+            # DISTINCT; without it Postgres raises InvalidColumnReference and
+            # the campus dropdown 500s for every school.
+            """SELECT DISTINCT c.id, c.name,
+                      (c.name = 'Unknown / Campus Not Known') AS is_unknown
                FROM campuses c
                JOIN school_campuses sc ON sc.campus_id = c.id
                WHERE sc.school_id = %s
-               ORDER BY (c.name = 'Unknown / Campus Not Known'), c.name""",
+               ORDER BY is_unknown, c.name""",
             (school_id,),
             fetch_all=True,
         )

@@ -9,7 +9,7 @@ A full-stack web application for SVKM's NMIMS University to manage education ver
 | Frontend | React 18, TypeScript, Vite, Tailwind CSS, Shadcn/UI |
 | Backend | Python 3.11+, FastAPI, Uvicorn |
 | Database | PostgreSQL 14+ |
-| Auth | JWT (python-jose), bcrypt |
+| Auth | JWT (PyJWT), bcrypt |
 | Payments | GrayQuest Payment Gateway |
 | File Storage | Local filesystem (backend/uploads/) |
 
@@ -92,11 +92,13 @@ Students and agencies can register via the UI.
 - **Student Verification Flow**: Apply for document verification, upload marksheets and degree certificates, pay fees, track status
 - **Third-Party Agency Flow**: Register with full business details, admin approval required, submit verification requests on behalf of students
 - **Admin Dashboard**: Review and approve/reject payment and verification requests, generate verification documents, manage agency registrations, download reports
+- **In-Portal Document Viewer**: Marksheets, degree certificates, verification confirmations, rejection letters, invoices and agency ID proofs open in a viewer inside the portal (PDFs and images render inline; other formats offer a download)
 - **GrayQuest Payment Integration**: Real payment gateway with webhook support, status polling, and invoice generation
 - **Fee Calculation**: Dynamic fee based on passing year and request type (Regular/Urgent), 18% GST included
 - **Master Data**: 24+ NMIMS schools, 8 campuses, 370+ programmes seeded from official course list
 - **Analytics Dashboard**: KPI cards, charts, and date filters for verification statistics
 - **Super Admin Controls**: Admin and agency management with delete capability and confirmation dialogs
+- **Fee Exemptions**: A super admin can mark an agency fee-exempt (government bodies, MoU partners). Requires a written reason and is recorded against the granting admin. Agencies cannot self-declare this.
 
 ## Environment Variables
 
@@ -112,7 +114,7 @@ DATABASE_URL=postgresql://postgres:postgres@localhost:5432/nmims
 JWT_SECRET=<strong-random-secret-min-32-chars>   # REQUIRED: >=32 chars, app refuses to start without it in production
 JWT_ALGORITHM=HS256
 JWT_EXPIRATION_HOURS=24
-ENVIRONMENT=development           # Set to "production" to enforce strict JWT_SECRET validation
+ENVIRONMENT=development           # Unrecognised values are treated as production (fail-closed)
 
 # ── File Uploads ──
 UPLOAD_DIR=./uploads
@@ -136,11 +138,19 @@ GQ_API_KEY=<your-gq-api-key>
 GQ_AUTH_HEADER=Basic <base64-encoded-credentials>
 GQ_SLUG=svkm-nmims-all-vile-parle
 GQ_WEBHOOK_URL=<your-production-webhook-url>
-GQ_WEBHOOK_ALLOWED_IPS=<comma-separated-ips>   # Required in production
-GQ_WEBHOOK_SECRET=<shared-secret>              # Optional HMAC verification
+GQ_WEBHOOK_ALLOWED_IPS=<ips-or-cidrs>          # Required in production (e.g. 203.0.113.0/24)
+GQ_WEBHOOK_SECRET=<shared-secret>              # Required in production (HMAC verification)
 
-# ── Frontend URL (for email links) ──
+# ── Frontend URL (for email links and payment redirects) ──
+# Must be an absolute http(s) URL — the app refuses to start otherwise.
 FRONTEND_URL=http://localhost:8080
+
+# ── API docs ──
+ENABLE_API_DOCS=false             # Swagger/ReDoc/openapi.json; defaults to on only in development
+
+# ── Rate limiting ──
+RATE_LIMIT_STORAGE_URI=           # e.g. redis://localhost:6379/0 — required if you run >1 uvicorn worker
+RATE_LIMIT_DEFAULT=60/minute      # global per-IP ceiling; per-route limits on auth/public endpoints are fixed in code
 ```
 
 > **Email notes:**
@@ -163,6 +173,18 @@ Once the backend is running, visit `http://localhost:8000/docs` for interactive 
 ### Backend
 - `uvicorn app.main:app --reload` - Start dev server
 - `python -m app.db.seed` - Run migrations and seed data
+- `python -m pytest tests/` - Run the test suite (includes the security regression tests)
+
+### Production launch
+
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-server-header
+```
+
+> **Do not** pass `--forwarded-allow-ips="*"`. Uvicorn would then trust the
+> `X-Forwarded-For` header from any client, letting an attacker spoof their IP
+> and bypass both rate limiting and the GrayQuest webhook IP allowlist. Leave it
+> at the default, or set it to your reverse proxy's address only.
 
 ### Frontend
 - `npm run dev` - Start dev server

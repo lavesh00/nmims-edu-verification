@@ -13,7 +13,21 @@ DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localho
 # in dev, generate a random key per startup so sessions reset but the
 # key is never a publicly known hardcoded string.
 _jwt_secret_env = os.getenv("JWT_SECRET", "")
-_is_dev = os.getenv("ENVIRONMENT", "development").lower() in ("development", "dev", "local")
+
+# Environment detection fails CLOSED: anything that is not an explicitly
+# recognised development value is treated as production. A typo in ENVIRONMENT
+# ("developement") must never silently relax cookie Secure flags, JWT secret
+# enforcement, or the payment-webhook IP allowlist.
+_DEV_ENV_VALUES = ("development", "dev", "local")
+_PROD_ENV_VALUES = ("production", "prod", "staging", "stage")
+_env_raw = os.getenv("ENVIRONMENT", "development").strip().lower()
+_is_dev = _env_raw in _DEV_ENV_VALUES
+if _env_raw not in _DEV_ENV_VALUES + _PROD_ENV_VALUES:
+    logger.warning(
+        "ENVIRONMENT=%r is not a recognised value; treating this deployment as "
+        "PRODUCTION (strict security defaults). Set it to one of: %s",
+        _env_raw, ", ".join(_DEV_ENV_VALUES + _PROD_ENV_VALUES),
+    )
 if not _jwt_secret_env or len(_jwt_secret_env) < 32:
     if _is_dev:
         _jwt_secret_env = secrets.token_urlsafe(32)
@@ -33,10 +47,61 @@ JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 JWT_EXPIRATION_HOURS = int(os.getenv("JWT_EXPIRATION_HOURS", "24"))
 UPLOAD_DIR = os.getenv("UPLOAD_DIR", "./uploads")
 MAX_FILE_SIZE = int(os.getenv("MAX_FILE_SIZE", "10485760"))
-CORS_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:8080,http://localhost:5173").split(",")
 
-# Frontend URL used for email links (no trailing slash)
-FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:8080").rstrip("/")
+
+def _parse_origins(raw: str) -> list:
+    """Parse CORS_ORIGINS into a validated allowlist of concrete origins.
+
+    Rejects "*" outright: combined with allow_credentials=True, Starlette
+    reflects the caller's Origin back, which turns every authenticated endpoint
+    into a cross-origin data-theft primitive. Entries that are not absolute
+    http(s) origins (e.g. a leftover "Change with frontend url" placeholder)
+    are dropped rather than being handed to the middleware as a bogus origin.
+    """
+    origins = []
+    for item in (raw or "").split(","):
+        candidate = item.strip().rstrip("/")
+        if not candidate:
+            continue
+        if candidate == "*":
+            logger.error(
+                "CORS_ORIGINS contains '*', which is unsafe with credentialed "
+                "requests. Ignoring it — list the exact frontend origins instead."
+            )
+            continue
+        if not candidate.startswith(("http://", "https://")):
+            logger.error(
+                "Ignoring invalid CORS origin %r — expected an absolute "
+                "http(s):// origin.", candidate,
+            )
+            continue
+        origins.append(candidate)
+    return origins
+
+
+CORS_ORIGINS = _parse_origins(
+    os.getenv("CORS_ORIGINS", "http://localhost:8080,http://localhost:5173")
+)
+if not CORS_ORIGINS:
+    logger.warning(
+        "No valid CORS_ORIGINS configured — cross-origin browser requests will "
+        "be rejected. This is safe, but set CORS_ORIGINS if the frontend is "
+        "served from a different origin than the API."
+    )
+
+# Frontend URL used for email links and payment-gateway redirects (no trailing slash)
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:8080").strip().rstrip("/")
+if not FRONTEND_URL.startswith(("http://", "https://")):
+    # Password-reset, tracking and payment-redirect links are built from this
+    # value. A placeholder here produces unusable (and confusing) links, so make
+    # the misconfiguration loud instead of silent.
+    raise RuntimeError(
+        f"FRONTEND_URL must be an absolute http(s):// URL. Got: {FRONTEND_URL!r}"
+    )
+
+# Expose interactive API docs only outside production — they enumerate every
+# endpoint, parameter and schema for an unauthenticated caller.
+ENABLE_API_DOCS = os.getenv("ENABLE_API_DOCS", "true" if _is_dev else "false").lower() == "true"
 
 # Email / SMTP configuration
 SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")

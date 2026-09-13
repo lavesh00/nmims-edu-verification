@@ -27,17 +27,34 @@ def get_pool():
 
 
 def get_db():
-    """FastAPI dependency that yields a database connection with RealDictCursor."""
+    """FastAPI dependency that yields a database connection.
+
+    Commits only when the request handler succeeded. The previous version
+    committed from a ``finally`` block, so a handler that wrote rows and then
+    raised (a validation error, an authorization failure, an unexpected
+    exception) still had its partial writes committed — e.g. an agency account
+    was created even when the mandatory ID-proof upload was rejected. Failed
+    requests must leave no trace.
+    """
     p = get_pool()
     conn = p.getconn()
     conn.autocommit = False
     try:
         yield conn
-    finally:
+        conn.commit()
+    except Exception:
         try:
-            conn.commit()
-        except Exception:
             conn.rollback()
+        except Exception:
+            pass
+        raise
+    finally:
+        # Drop anything still uncommitted so the connection goes back to the
+        # pool clean and never leaks an open transaction to the next request.
+        try:
+            conn.rollback()
+        except Exception:
+            pass
         p.putconn(conn)
 
 

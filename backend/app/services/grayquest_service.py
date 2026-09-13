@@ -6,6 +6,7 @@ Handles:
  - Webhook IP verification
 """
 
+import ipaddress as _ipaddress
 import logging
 import re
 import uuid
@@ -21,9 +22,8 @@ from app.config import (
     GQ_WEBHOOK_ALLOWED_IPS,
     GQ_WEBHOOK_SECRET,
     FRONTEND_URL,
+    IS_DEV as _is_dev,
 )
-import os as _os
-_is_dev = _os.getenv("ENVIRONMENT", "development").lower() in ("development", "dev", "local")
 
 logger = logging.getLogger(__name__)
 
@@ -207,33 +207,55 @@ def fetch_payment_status(
 
 
 def verify_webhook_ip(source_ip: str) -> bool:
-    """Check if the incoming webhook request IP is allowed.
+    """Check whether the incoming webhook peer address is allowed.
 
-    In production (ENVIRONMENT != development/dev/local), rejects the request
-    if GQ_WEBHOOK_ALLOWED_IPS is not configured — open-to-all is a security risk.
-    In development, allows all IPs with a warning.
+    Entries may be single addresses ("203.0.113.10") or CIDR ranges
+    ("203.0.113.0/24") — payment gateways publish ranges, not single hosts.
+
+    In production (ENVIRONMENT != development/dev/local) an unset allowlist
+    rejects every webhook; open-to-all on an endpoint that marks payments
+    complete is not an acceptable default. Development allows all, with a warning.
     """
     if not GQ_WEBHOOK_ALLOWED_IPS:
         if _is_dev:
             logger.warning("No GQ_WEBHOOK_ALLOWED_IPS configured — allowing all (dev mode only)")
             return True
-        else:
-            logger.error("GQ_WEBHOOK_ALLOWED_IPS is not set — rejecting webhook in production")
-            return False
-    allowed = source_ip in GQ_WEBHOOK_ALLOWED_IPS
-    if not allowed:
-        logger.warning("Blocked GQ webhook from unauthorized IP: %s", source_ip)
-    return allowed
+        logger.error("GQ_WEBHOOK_ALLOWED_IPS is not set — rejecting webhook in production")
+        return False
+
+    try:
+        peer = _ipaddress.ip_address(source_ip)
+    except ValueError:
+        logger.warning("Blocked GQ webhook from unparseable source address: %r", source_ip)
+        return False
+
+    for entry in GQ_WEBHOOK_ALLOWED_IPS:
+        try:
+            if peer in _ipaddress.ip_network(entry, strict=False):
+                return True
+        except ValueError:
+            logger.error("Ignoring malformed GQ_WEBHOOK_ALLOWED_IPS entry: %r", entry)
+    logger.warning("Blocked GQ webhook from unauthorized IP: %s", source_ip)
+    return False
 
 
 def verify_webhook_signature(body_bytes: bytes, signature_header: str) -> bool:
-    """Verify HMAC-SHA256 signature from GrayQuest webhook if GQ_WEBHOOK_SECRET is configured.
+    """Verify the HMAC-SHA256 signature on a GrayQuest webhook.
 
-    Returns True if no secret is configured (signature check skipped),
-    or if the computed HMAC matches the provided signature header.
+    In production a shared secret is mandatory: the IP allowlist alone is a
+    network-level control, and a webhook that flips a payment to "completed"
+    must be authenticated by something the sender actually proves it knows.
+    In development an unset secret skips the check, with a warning.
     """
     if not GQ_WEBHOOK_SECRET:
-        return True
+        if _is_dev:
+            logger.warning(
+                "GQ_WEBHOOK_SECRET is not set — skipping webhook signature "
+                "verification (dev mode only)."
+            )
+            return True
+        logger.error("GQ_WEBHOOK_SECRET is not set — rejecting webhook in production")
+        return False
     import hmac as _hmac
     import hashlib as _hashlib
     expected = _hmac.new(

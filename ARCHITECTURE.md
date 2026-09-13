@@ -137,15 +137,45 @@ fee_rules (configuration table for fee calculation)
 
 ## Security
 
-- Passwords hashed with bcrypt (passlib)
-- JWT tokens with configurable expiry (HS256)
-- JWT_SECRET enforced: must be >= 32 chars in production; app refuses to start otherwise
-- Role-based access: student, agency, admin endpoints separated
-- Agency accounts require admin approval before activation
-- File downloads require authentication (JWT via header or `?token=` query param) or tracking credentials
-- Payment status and history endpoints require authenticated user
-- Dangerous payment enumeration loops removed (resolve-gq scoped by application_code only)
-- File uploads validated for type and size
-- CORS restricted to configured origins
-- GrayQuest webhook secured via IP whitelist
-- Super admin delete operations require confirmation dialog
+### Authentication & sessions
+- Passwords hashed with bcrypt; minimum 8 characters, maximum 128 (bcrypt reads only 72 bytes).
+- JWT (HS256) via PyJWT, delivered in an `httpOnly`, `SameSite=Lax`, `Secure` (non-dev) cookie. The SPA keeps no token in `localStorage`. The accepted algorithm is pinned, so a token declaring `none` or a different `alg` is rejected.
+- `JWT_SECRET` must be >= 32 chars in production or the app refuses to start.
+- Tokens carry `iat` and `jti`. A password reset stamps `password_changed_at` and every token minted before it is rejected; logout adds the token's `jti` to a revocation list until it would expire anyway. Both a reset and a logout therefore end the session server-side, not just in the browser that asked.
+- Per-route rate limits on login, signup, password reset, agency registration and every unauthenticated endpoint, on top of a global 60/min per IP.
+
+### Authorization
+- Every security decision is made server-side. The React UI's role checks are UX only.
+- Role-separated dependencies: `get_current_user` / `get_current_agency` / `get_current_admin`.
+- Destructive and tenant-wide operations (delete agency, delete user, all admin-account and master-data management) require `role == "super_admin"`, enforced by `_require_super_admin`.
+- Object-level ownership is asserted on every request-scoped and payment-scoped endpoint, including `POST /api/payments/initiate`. Ownership means the owning row (`user_id` / `agency_id`) — never a self-asserted attribute such as a matching email address, since signup verifies no address.
+- **Entitlements are granted, not declared.** The zero-fee "Government" request type comes from `agencies.fee_exempt`, which only `PATCH /api/admin/agencies/{id}/fee-exemption` (super admin, reason required, attributed and timestamped) can set. It is never inferred from `agency_type`, which the applicant types on the public registration form.
+- Public tracking access requires tracking number + applicant email. Reviewer access is proof-of-possession only: the per-reviewer `forward_token` from the forwarding email is mandatory and expires after 30 days. There is no email-only fallback — being listed in `forwarded_to` grants nothing.
+- Tracking numbers are generated with `secrets`, not `random` — they function as a credential.
+
+### Data handling
+- Failed requests write nothing: `get_db` commits only on success and rolls back on any exception.
+- A resubmission corrects a rejected application; it cannot re-point a paid request at a different candidate (the SAP/registration number is immutable) and is capped at 3.
+- Malformed identifiers are 404s, not 500s: path parameters are validated as UUIDs, with a global handler mapping any residual cast error. Lost uniqueness races return 409 rather than surfacing a constraint violation.
+- Uploads are validated by extension allowlist, read in chunks with a hard size cap, and stored under a server-generated UUID name. The stored MIME type is derived from the validated extension, never from the client's `Content-Type`.
+- Downloads resolve through `resolve_upload_path`, which refuses to escape the upload root, and are always served as `Content-Disposition: attachment` with a sanitized filename.
+- **Documents are previewed in-portal without relaxing any of that.** The SPA fetches the bytes and renders them from an object URL (`DocumentViewer`), so no stored file is ever served as a top-level document the browser would navigate to and execute. Only PDFs and images render; everything else falls back to a download.
+- Email addresses are validated before being used as SMTP recipients or as an auth factor, which keeps CR/LF out of mail headers.
+- Client-facing errors are generic; full detail goes to the server log only.
+
+### Transport & headers
+- `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy`, `Cache-Control: no-store`, and HSTS outside development.
+- CORS is restricted to an explicit origin allowlist; `*` is rejected because it would be reflected on credentialed requests.
+- Swagger / ReDoc / `openapi.json` are disabled outside development.
+
+### Payments
+- The GrayQuest webhook requires the source IP to be allowlisted (single addresses or CIDR ranges) **and** a valid HMAC signature (both mandatory in production).
+- A capture event is ignored unless the reported amount covers the server-calculated amount, so a short-pay cannot unlock the service.
+- Fee amounts and `request_type` are always resolved server-side; `Government` (fee-exempt) is derived from the agency's registration record and can never be self-declared.
+
+### Deployment notes
+- Uvicorn trusts `X-Forwarded-*` only from `--forwarded-allow-ips` (default `127.0.0.1`). **Never set it to `*`** on an internet-facing deployment: it would let any client spoof its IP and bypass both rate limiting and the webhook IP allowlist.
+- `GQ_WEBHOOK_ALLOWED_IPS` is matched against the real TCP peer address. Behind a reverse proxy, list the proxy's address.
+- Run uvicorn with `--no-server-header` to stop advertising the server build.
+- Rate limiting uses per-process memory by default. Set `RATE_LIMIT_STORAGE_URI` (e.g. `redis://host:6379/0`) before running more than one worker, or every limit is multiplied by the worker count.
+- The security headers above apply to API responses. The static SPA needs its own — `frontend/vercel.json` carries them for Vercel; for nginx/IIS, mirror that header set and include `frame-src 'self' blob:` so the in-portal document viewer can render PDFs.

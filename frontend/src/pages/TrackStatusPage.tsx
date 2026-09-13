@@ -4,12 +4,20 @@ import { toast } from "@/hooks/use-toast";
 import { verificationApi } from "@/api/verificationRequests";
 import PortalHeader from "@/components/PortalHeader";
 import PortalFooter from "@/components/PortalFooter";
+import { useDocumentViewer } from "@/hooks/useDocumentViewer";
 import StatusBadge from "@/components/StatusBadge";
+
+/** Human label for a submitted attachment. */
+const attachmentLabel = (att: { fileCategory?: string; originalName?: string }) =>
+  att.fileCategory === "degree_certificate" ? "Degree Certificate"
+  : att.fileCategory === "marksheet" ? "Marksheet"
+  : att.originalName || "Document";
 
 const TrackStatusPage = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [request, setRequest] = useState<any>(null);
+  const { viewDocument, viewerElement } = useDocumentViewer();
   const [loading, setLoading] = useState(true);
   const [reviewerComment, setReviewerComment] = useState("");
   const [submittingComment, setSubmittingComment] = useState(false);
@@ -152,15 +160,18 @@ const TrackStatusPage = () => {
         {request.id && request.status !== "PENDING_PAYMENT" && (
           <div className="form-section mb-6">
             <h3 className="font-semibold mb-3">📄 Tax Invoice / Bill</h3>
-            <p className="text-sm text-muted-foreground mb-3">Download your tax invoice for this verification request.</p>
-            <a
-              href={verificationApi.getInvoiceUrlForTracking(request.id, trackingId, trackingEmail, forwardToken || undefined)}
-              target="_blank"
-              rel="noopener noreferrer"
+            <p className="text-sm text-muted-foreground mb-3">View your tax invoice for this verification request. You can download it from the viewer.</p>
+            <button
+              type="button"
+              onClick={() => viewDocument({
+                title: "Tax Invoice",
+                filename: `invoice-${request.id.substring(0, 8)}.pdf`,
+                load: () => verificationApi.fetchInvoiceForTracking(request.id, trackingId, trackingEmail, forwardToken || undefined),
+              })}
               className="btn-primary btn-sm"
             >
-              Download Invoice (PDF)
-            </a>
+              View Invoice
+            </button>
           </div>
         )}
 
@@ -171,27 +182,35 @@ const TrackStatusPage = () => {
             <div className="flex flex-wrap gap-3">
               {/* Show ALL approved documents (admin-uploaded + auto-generated) */}
               {(request.approvedDocuments || (request.approvedDocument ? [request.approvedDocument] : [])).map((doc: any, idx: number) => (
-                <a
+                <button
                   key={doc.id}
-                  href={verificationApi.getAttachmentUrlForTracking(request.id, doc.id, trackingId, trackingEmail, forwardToken || undefined)}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  type="button"
+                  onClick={() => viewDocument({
+                    title: request.approvedDocuments?.length > 1
+                      ? `Verification Document ${idx + 1}`
+                      : "Verification Confirmation",
+                    filename: doc.originalName || "verification.pdf",
+                    load: () => verificationApi.fetchAttachmentForTracking(request.id, doc.id, trackingId, trackingEmail, forwardToken || undefined),
+                  })}
                   className="btn-success btn-sm"
                 >
                   {request.approvedDocuments?.length > 1
-                    ? `Download Document ${idx + 1} — ${doc.originalName}`
-                    : "Download Verification Confirmation"}
-                </a>
+                    ? `View Document ${idx + 1} — ${doc.originalName}`
+                    : "View Verification Confirmation"}
+                </button>
               ))}
               {request.rejectionDocument && (
-                <a
-                  href={verificationApi.getAttachmentUrlForTracking(request.id, request.rejectionDocument.id, trackingId, trackingEmail, forwardToken || undefined)}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
+                  onClick={() => viewDocument({
+                    title: "Rejection Letter",
+                    filename: request.rejectionDocument.originalName || "rejection.pdf",
+                    load: () => verificationApi.fetchAttachmentForTracking(request.id, request.rejectionDocument.id, trackingId, trackingEmail, forwardToken || undefined),
+                  })}
                   className="btn-destructive btn-sm"
                 >
-                  Download Rejection Letter
-                </a>
+                  View Rejection Letter
+                </button>
               )}
             </div>
           </div>
@@ -203,22 +222,20 @@ const TrackStatusPage = () => {
             <h3 className="font-semibold mb-3">Submitted Documents</h3>
             <div className="flex flex-wrap gap-3">
               {request.attachments.map((att: any) => (
-                <a
+                <button
                   key={att.id}
-                  href={verificationApi.getAttachmentUrlForTracking(
-                    request.id,
-                    att.id,
-                    trackingId,
-                    trackingEmail,
-                    forwardToken || undefined,
-                  )}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  type="button"
+                  onClick={() => viewDocument({
+                    title: attachmentLabel(att),
+                    filename: att.originalName || "document",
+                    load: () => verificationApi.fetchAttachmentForTracking(
+                      request.id, att.id, trackingId, trackingEmail, forwardToken || undefined,
+                    ),
+                  })}
                   className="btn-secondary btn-sm"
                 >
-                  {att.fileCategory === "degree_certificate" ? "Degree Certificate" :
-                   att.fileCategory === "marksheet" ? "Marksheet" : att.originalName}
-                </a>
+                  {attachmentLabel(att)}
+                </button>
               ))}
             </div>
           </div>
@@ -265,6 +282,7 @@ const TrackStatusPage = () => {
         )}
       </main>
       <PortalFooter />
+      {viewerElement}
     </div>
   );
 };

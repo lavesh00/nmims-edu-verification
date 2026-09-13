@@ -5,7 +5,7 @@ import csv
 import uuid
 import secrets
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Body
 from fastapi.responses import StreamingResponse
 from typing import Optional, Dict, Any
@@ -31,13 +31,52 @@ bcrypt = _BcryptHelper()
 
 from app.database import get_db, execute_query
 from app.auth import get_current_admin
-from app.models.schemas import RejectRequest, ForwardRequest, AgencyReject, AdminCreate
+from app.models.schemas import (
+    AdminCreate, AgencyFeeExemption, AgencyReject, ForwardRequest, RejectRequest,
+)
 from app.services.email_service import (
     send_rejection_email, send_approval_email, send_forward_email
 )
 from app.config import UPLOAD_DIR, FRONTEND_URL, MAX_FILE_SIZE
+from app.security import (
+    ALLOWED_DOC_EXTENSIONS as _ALLOWED_ADMIN_DOC_EXTENSIONS,
+    read_upload_limited,
+    read_upload_limited_async,
+    resolve_upload_path,
+    safe_mime_for,
+    sanitize_download_filename,
+    validate_email_address,
+    validate_password,
+    validated_extension,
+)
 
-_ALLOWED_ADMIN_DOC_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx"}
+_ALLOWED_ADMIN_ROLES = {"admin", "super_admin"}
+
+# Forwarding e-mails a request to a reviewer grants that address read access via
+# a bearer token, so bound both the fan-out and the token lifetime.
+_MAX_FORWARD_RECIPIENTS = 10
+_FORWARD_TOKEN_TTL_DAYS = 30
+
+# Workflow states the app actually understands. Admin edits are constrained to
+# these so a request cannot be parked in a status no code path handles.
+_ALLOWED_REQUEST_STATUSES = {
+    "DRAFT", "PENDING_PAYMENT", "PAYMENT_FAILED", "PAYMENT_REJECTED",
+    "PAYMENT_APPROVED", "IN_PROCESS", "COMPLETED", "REJECTED",
+}
+_ALLOWED_APPLICATION_STATUSES = {
+    "Draft", "Pending", "Payment Failed", "Payment Rejected", "Payment Approved",
+    "In Review", "Completed", "Rejected",
+}
+
+
+def _require_super_admin(admin: dict) -> None:
+    """Gate irreversible, tenant-wide operations to super admins.
+
+    The React dashboard only renders these controls for super admins, but the
+    UI is not a security boundary — the same check has to exist server-side.
+    """
+    if admin.get("role") != "super_admin":
+        raise HTTPException(status_code=403, detail="Only super admins can perform this action")
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +86,8 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 def _build_request_out(conn, req: dict) -> dict:
     """Build full request response - reuses verification_routes logic."""
     from app.routes.verification_routes import _build_request_out as build
-    return build(conn, req)
+    # Admins see the internal review workflow (reviewer emails, remarks, comments).
+    return build(conn, req, include_internal=True)
 
 
 # ============================================================
@@ -381,18 +421,10 @@ async def approve_verification(request_id: str, document: UploadFile = File(None
     try:
         if document and document.filename:
             # Admin uploaded a verification document manually
-            ext = os.path.splitext(document.filename or "doc")[1].lower()
-            if ext not in _ALLOWED_ADMIN_DOC_EXTENSIONS:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"File type '{ext}' not allowed. Accepted: {', '.join(sorted(_ALLOWED_ADMIN_DOC_EXTENSIONS))}",
-                )
-            contents = await document.read()
-            if len(contents) > MAX_FILE_SIZE:
-                raise HTTPException(
-                    status_code=413,
-                    detail=f"File too large. Maximum size is {MAX_FILE_SIZE // (1024 * 1024)} MB.",
-                )
+            ext = validated_extension(document.filename, _ALLOWED_ADMIN_DOC_EXTENSIONS)
+            # Bounded streaming read: never buffer an oversized body in full
+            # and only then measure it.
+            contents = await read_upload_limited_async(document)
             stored_name = f"{uuid.uuid4().hex}{ext}"
             doc_dir = os.path.join(UPLOAD_DIR, "approved_documents")
             os.makedirs(doc_dir, exist_ok=True)
@@ -406,7 +438,8 @@ async def approve_verification(request_id: str, document: UploadFile = File(None
                 conn,
                 """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)
                    VALUES (%s, 'approved_document', %s, %s, %s, %s, %s, 'admin', %s)""",
-                (request_id, document.filename, stored_name, document.content_type or "application/octet-stream",
+                (request_id, sanitize_download_filename(document.filename, "document"), stored_name,
+                 safe_mime_for(ext),
                  len(contents), f"approved_documents/{stored_name}", str(admin["id"])),
             )
         else:
@@ -444,8 +477,10 @@ async def approve_verification(request_id: str, document: UploadFile = File(None
         raise
     except Exception as e:
         conn.rollback()
+        # Full detail goes to the server log; the client gets a generic message
+        # so database/filesystem internals are never echoed back.
         logger.exception("Approval operation failed for request_id=%s", request_id)
-        raise HTTPException(status_code=500, detail=f"Approval operation failed: {e}")
+        raise HTTPException(status_code=500, detail="Approval operation failed. Please try again or contact support.")
 
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
     return _build_request_out(conn, req)
@@ -711,8 +746,10 @@ def reject_verification(
         raise
     except Exception as e:
         conn.rollback()
+        # Full detail goes to the server log; the client gets a generic message
+        # so database/filesystem internals are never echoed back.
         logger.exception("Rejection operation failed for request_id=%s", request_id)
-        raise HTTPException(status_code=500, detail=f"Rejection operation failed: {e}")
+        raise HTTPException(status_code=500, detail="Rejection operation failed. Please try again or contact support.")
 
     req = execute_query(conn, "SELECT * FROM verification_requests WHERE id = %s", (request_id,), fetch_one=True)
     return _build_request_out(conn, req)
@@ -735,6 +772,13 @@ def forward_for_review(
     # If they look like UUIDs, resolve the first one as admin_id
     admin_id_to_forward = None
     email_list = data.emails
+    if not email_list:
+        raise HTTPException(status_code=400, detail="At least one reviewer is required")
+    if len(email_list) > _MAX_FORWARD_RECIPIENTS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"At most {_MAX_FORWARD_RECIPIENTS} reviewers can be notified at once",
+        )
 
     if email_list and len(email_list) == 1:
         # Check if it's a UUID (admin ID)
@@ -757,6 +801,10 @@ def forward_for_review(
             if target_admin:
                 admin_id_to_forward = str(target_admin["id"])
 
+    # Whatever survived UUID resolution must be a real address: it is used as an
+    # SMTP recipient and stored in forwarded_to, which authorises reviewer access.
+    email_list = [validate_email_address(e, "reviewer email") for e in email_list]
+
     execute_query(
         conn,
         """UPDATE verification_requests
@@ -775,10 +823,10 @@ def forward_for_review(
         fwd_token = secrets.token_urlsafe(32)
         execute_query(
             conn,
-            """INSERT INTO forward_tokens (token, verification_id, email, created_at)
-               VALUES (%s, %s, %s, %s)
+            """INSERT INTO forward_tokens (token, verification_id, email, created_at, expires_at)
+               VALUES (%s, %s, %s, %s, %s)
                ON CONFLICT DO NOTHING""",
-            (fwd_token, request_id, email.lower(), now),
+            (fwd_token, request_id, email.lower(), now, now + timedelta(days=_FORWARD_TOKEN_TTL_DAYS)),
         )
         token_map[email] = fwd_token
     conn.commit()
@@ -827,14 +875,15 @@ def upload_verified_document(
     if not req:
         raise HTTPException(status_code=404, detail="Request not found")
 
-    # Save file
-    ext = os.path.splitext(document.filename or "doc")[1]
+    # Same validation as the approve endpoint: extension allowlist, streaming
+    # size cap, and a server-determined MIME type (never the client's header).
+    ext = validated_extension(document.filename, _ALLOWED_ADMIN_DOC_EXTENSIONS)
+    contents = read_upload_limited(document)
     stored_name = f"{uuid.uuid4().hex}{ext}"
     doc_dir = os.path.join(UPLOAD_DIR, "approved_documents")
     os.makedirs(doc_dir, exist_ok=True)
     file_path = os.path.join(doc_dir, stored_name)
 
-    contents = document.file.read()
     with open(file_path, "wb") as f:
         f.write(contents)
 
@@ -842,7 +891,8 @@ def upload_verified_document(
         conn,
         """INSERT INTO attachments (verification_id, file_category, original_name, stored_name, mime_type, file_size, file_path, uploaded_by_type, uploaded_by_id)
            VALUES (%s, 'approved_document', %s, %s, %s, %s, %s, 'admin', %s)""",
-        (request_id, document.filename, stored_name, document.content_type or "application/octet-stream",
+        (request_id, sanitize_download_filename(document.filename, "document"), stored_name,
+         safe_mime_for(ext),
          len(contents), f"approved_documents/{stored_name}", str(admin["id"])),
     )
 
@@ -1081,6 +1131,7 @@ def get_agencies(admin=Depends(get_current_admin), conn=Depends(get_db)):
                 "contactMobile": r["contact_mobile"],
                 "registrationStatus": r["registration_status"],
                 "isActive": r["is_active"],
+                "feeExempt": bool(r.get("fee_exempt")),
                 "createdAt": str(r["created_at"]) if r["created_at"] else None,
                 "gstNumber": r.get("gst_number"),
                 "panNumber": r.get("pan_number"),
@@ -1124,7 +1175,8 @@ def reject_agency(agency_id: str, data: AgencyReject, admin=Depends(get_current_
 
 @router.delete("/agencies/{agency_id}")
 def delete_agency(agency_id: str, admin=Depends(get_current_admin), conn=Depends(get_db)):
-    """Delete an agency and all their verification requests."""
+    """Delete an agency and all their verification requests. Super admin only."""
+    _require_super_admin(admin)
     agency = execute_query(conn, "SELECT id FROM agencies WHERE id = %s", (agency_id,), fetch_one=True)
     if not agency:
         raise HTTPException(status_code=404, detail="Agency not found")
@@ -1183,6 +1235,9 @@ def get_agency_detail(agency_id: str, admin=Depends(get_current_admin), conn=Dep
         "contactAlternatePhone": agency.get("contact_alternate_phone"),
         "registrationStatus": agency["registration_status"],
         "isActive": agency["is_active"],
+        "feeExempt": bool(agency.get("fee_exempt")),
+        "feeExemptReason": agency.get("fee_exempt_reason"),
+        "feeExemptGrantedAt": str(agency["fee_exempt_granted_at"]) if agency.get("fee_exempt_granted_at") else None,
         "rejectionRemarks": agency.get("rejection_remarks"),
         "createdAt": str(agency["created_at"]) if agency.get("created_at") else None,
         "idProof": {
@@ -1218,8 +1273,8 @@ def get_agency_id_proof(
     if not attachment:
         raise HTTPException(status_code=404, detail="Attachment not found")
 
-    file_path = os.path.join(UPLOAD_DIR, attachment["file_path"])
-    if not os.path.exists(file_path):
+    file_path = resolve_upload_path(UPLOAD_DIR, attachment["file_path"])
+    if not os.path.isfile(file_path):
         raise HTTPException(status_code=404, detail="File not found on disk")
 
     def _iter_file():
@@ -1227,15 +1282,80 @@ def get_agency_id_proof(
             while chunk := f.read(8192):
                 yield chunk
 
-    # Force download (attachment) — never inline — so even legacy SVG/HTML files cannot
-    # execute scripts in the admin's browser.
+    # Content type is derived from the stored file's own extension, never from
+    # the uploader's header. safe_mime_for() maps only the allowlisted document
+    # types, so a legacy .svg/.html id proof still comes back as
+    # application/octet-stream and can never render as markup.
+    ext = os.path.splitext(attachment.get("stored_name") or attachment["file_path"])[1]
+    # Disposition stays "attachment": the portal previews the file by fetching
+    # the bytes and rendering them itself, so nothing is ever served as a
+    # top-level document the browser would navigate to and execute.
     return StreamingResponse(
         _iter_file(),
-        media_type="application/octet-stream",
+        media_type=safe_mime_for(ext),
         headers={
-            "Content-Disposition": f'attachment; filename="{attachment.get("original_name") or "id_proof"}"',
+            # The stored name came from a client-supplied multipart filename;
+            # sanitize before it goes back out in a response header.
+            "Content-Disposition": (
+                f'attachment; filename="{sanitize_download_filename(attachment.get("original_name"), "id_proof")}"'
+            ),
         },
     )
+
+
+@router.patch("/agencies/{agency_id}/fee-exemption")
+def set_agency_fee_exemption(
+    agency_id: str,
+    data: AgencyFeeExemption,
+    admin=Depends(get_current_admin),
+    conn=Depends(get_db),
+):
+    """Grant or revoke an agency's fee exemption. Super admin only.
+
+    This is the sole source of the "Government" (zero-fee) request type. It is a
+    deliberate, attributed grant precisely because the previous behaviour —
+    inferring it from the agency_type the applicant typed on the public
+    registration form — let anyone award themselves a permanent 100% waiver.
+    """
+    _require_super_admin(admin)
+
+    agency = execute_query(
+        conn, "SELECT id, legal_name, fee_exempt FROM agencies WHERE id = %s", (agency_id,), fetch_one=True
+    )
+    if not agency:
+        raise HTTPException(status_code=404, detail="Agency not found")
+
+    if data.fee_exempt and not (data.reason or "").strip():
+        raise HTTPException(status_code=400, detail="A reason is required when granting a fee exemption")
+
+    now = datetime.now(timezone.utc)
+    execute_query(
+        conn,
+        """UPDATE agencies SET
+             fee_exempt = %s,
+             fee_exempt_reason = %s,
+             fee_exempt_granted_by = %s,
+             fee_exempt_granted_at = %s,
+             updated_at = %s
+           WHERE id = %s""",
+        (data.fee_exempt, (data.reason or "").strip() or None,
+         str(admin["id"]) if data.fee_exempt else None,
+         now if data.fee_exempt else None, now, agency_id),
+    )
+    conn.commit()
+
+    # Fee entitlement changes are exactly the kind of privileged action that
+    # needs to be reconstructable from the logs later.
+    logger.info(
+        "Fee exemption %s for agency %s (%s) by admin %s (%s). Reason: %s",
+        "GRANTED" if data.fee_exempt else "REVOKED",
+        agency_id, agency["legal_name"], admin.get("username"), admin["id"],
+        (data.reason or "").strip() or "-",
+    )
+    return {
+        "message": "Fee exemption %s" % ("granted" if data.fee_exempt else "revoked"),
+        "feeExempt": data.fee_exempt,
+    }
 
 
 @router.patch("/agencies/{agency_id}/update")
@@ -1283,8 +1403,7 @@ def update_agency(agency_id: str, data: Dict[str, Any] = Body(...), admin=Depend
 @router.get("/admins")
 def list_admins(admin=Depends(get_current_admin), conn=Depends(get_db)):
     """List all admin users. Restricted to super_admin only."""
-    if admin.get("role") != "super_admin":
-        raise HTTPException(status_code=403, detail="Only super admins can list admin accounts")
+    _require_super_admin(admin)
     rows = execute_query(
         conn,
         "SELECT id, username, full_name, email, role, is_active, created_at FROM admin_users ORDER BY created_at DESC",
@@ -1309,8 +1428,16 @@ def list_admins(admin=Depends(get_current_admin), conn=Depends(get_db)):
 @router.post("/admins")
 def create_admin(data: AdminCreate, admin=Depends(get_current_admin), conn=Depends(get_db)):
     """Create a new admin user. Only super_admin can create admins."""
-    if admin.get("role") != "super_admin":
-        raise HTTPException(status_code=403, detail="Only super admins can create new admin users")
+    _require_super_admin(admin)
+
+    # Role is client-supplied; restrict it to the two roles the app implements
+    # so a typo (or a crafted value) cannot mint an account with an unknown role.
+    if data.role not in _ALLOWED_ADMIN_ROLES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid role. Allowed: {', '.join(sorted(_ALLOWED_ADMIN_ROLES))}",
+        )
+    validate_password(data.password)
 
     existing = execute_query(conn, "SELECT id FROM admin_users WHERE username = %s", (data.username,), fetch_one=True)
     if existing:
@@ -1341,8 +1468,7 @@ def create_admin(data: AdminCreate, admin=Depends(get_current_admin), conn=Depen
 @router.delete("/admins/{admin_id}")
 def delete_admin(admin_id: str, admin=Depends(get_current_admin), conn=Depends(get_db)):
     """Delete an admin user. Cannot delete yourself or the last super_admin."""
-    if admin.get("role") != "super_admin":
-        raise HTTPException(status_code=403, detail="Only super admins can delete admin users")
+    _require_super_admin(admin)
 
     if str(admin["id"]) == admin_id:
         raise HTTPException(status_code=400, detail="Cannot delete yourself")
@@ -1392,7 +1518,8 @@ def list_users(admin=Depends(get_current_admin), conn=Depends(get_db)):
 
 @router.delete("/users/{user_id}")
 def delete_user(user_id: str, admin=Depends(get_current_admin), conn=Depends(get_db)):
-    """Delete a student user and their verification requests."""
+    """Delete a student user and their verification requests. Super admin only."""
+    _require_super_admin(admin)
     user = execute_query(conn, "SELECT id FROM users WHERE id = %s", (user_id,), fetch_one=True)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -1424,6 +1551,11 @@ def update_verification_request(
         "contact_number", "receiver_email", "request_type", "application_status",
         "status", "rejection_reason",
     }
+
+    if "status" in data and data["status"] not in _ALLOWED_REQUEST_STATUSES:
+        raise HTTPException(status_code=400, detail="Invalid status value")
+    if "application_status" in data and data["application_status"] not in _ALLOWED_APPLICATION_STATUSES:
+        raise HTTPException(status_code=400, detail="Invalid application_status value")
 
     updates = []
     params = []

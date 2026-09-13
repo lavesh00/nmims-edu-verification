@@ -14,6 +14,7 @@ import PortalFooter from "@/components/PortalFooter";
 import StatusBadge from "@/components/StatusBadge";
 import { TableSkeleton } from "@/components/LoadingSkeleton";
 import EmptyState from "@/components/EmptyState";
+import { useDocumentViewer } from "@/hooks/useDocumentViewer";
 import { formatDate as sharedFormatDate } from "@/lib/statusUtils";
 
 type TabKey = "overview" | "applications" | "drafts" | "profile";
@@ -36,6 +37,7 @@ const ThirdPartyDashboardPage = () => {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
   const [applications, setApplications] = useState<any[]>([]);
+  const { viewDocument, viewerElement } = useDocumentViewer();
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<TabKey>("overview");
   const [profile, setProfile] = useState<any>(null);
@@ -108,19 +110,20 @@ const ThirdPartyDashboardPage = () => {
 
   const formatDate = sharedFormatDate;
 
-  const handleDownloadInvoice = async (appId: string) => {
-    try {
-      const blob = await verificationApi.downloadInvoice(appId);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `invoice-${appId.substring(0, 8)}.pdf`;
-      link.click();
-      URL.revokeObjectURL(url);
-      toast({ title: "Invoice Downloaded", description: `Invoice downloaded successfully.` });
-    } catch (err: any) {
-      toast({ title: "Download Failed", description: err.message || "Could not download invoice", variant: "destructive" });
-    }
+  const handleViewInvoice = (appId: string) => {
+    viewDocument({
+      title: "Tax Invoice",
+      filename: `invoice-${appId.substring(0, 8)}.pdf`,
+      load: () => verificationApi.downloadInvoice(appId),
+    });
+  };
+
+  const handleViewDocument = (appId: string, doc: { id: string; originalName?: string }, title: string) => {
+    viewDocument({
+      title,
+      filename: doc.originalName || "document.pdf",
+      load: () => verificationApi.downloadAttachment(appId, doc.id),
+    });
   };
 
   // --- Analytics computed from applications ---
@@ -220,7 +223,8 @@ const ThirdPartyDashboardPage = () => {
             applications={applications}
             loading={loading}
             formatDate={formatDate}
-            handleDownloadInvoice={handleDownloadInvoice}
+            handleViewInvoice={handleViewInvoice}
+            handleViewDocument={handleViewDocument}
             navigate={navigate}
           />
         )}
@@ -241,6 +245,7 @@ const ThirdPartyDashboardPage = () => {
       </main>
 
       <PortalFooter />
+      {viewerElement}
     </div>
   );
 };
@@ -466,11 +471,12 @@ interface ApplicationsProps {
   applications: any[];
   loading: boolean;
   formatDate: (d: string) => string;
-  handleDownloadInvoice: (id: string) => void;
+  handleViewInvoice: (id: string) => void;
+  handleViewDocument: (id: string, doc: { id: string; originalName?: string }, title: string) => void;
   navigate: ReturnType<typeof useNavigate>;
 }
 
-const ApplicationsTab = ({ applications, loading, formatDate, handleDownloadInvoice, navigate }: ApplicationsProps) => {
+const ApplicationsTab = ({ applications, loading, formatDate, handleViewInvoice, handleViewDocument, navigate }: ApplicationsProps) => {
   if (loading) return <TableSkeleton rows={5} cols={11} />;
 
   if (applications.length === 0) {
@@ -525,11 +531,11 @@ const ApplicationsTab = ({ applications, loading, formatDate, handleDownloadInvo
                   <td>{formatDate(app.createdAt)}</td>
                   <td>
                     <button
-                      onClick={() => handleDownloadInvoice(app.id)}
+                      onClick={() => handleViewInvoice(app.id)}
                       className="text-primary hover:underline inline-flex items-center gap-1"
                     >
                       <Download size={14} />
-                      Download
+                      View
                     </button>
                   </td>
                   <td>
@@ -541,7 +547,16 @@ const ApplicationsTab = ({ applications, loading, formatDate, handleDownloadInvo
                         Resubmit
                       </button>
                     ) : app.status === "COMPLETED" ? (
-                      <span className="text-xs text-green-600 font-medium">Completed</span>
+                      app.approvedDocument ? (
+                        <button
+                          onClick={() => handleViewDocument(app.id, app.approvedDocument, "Verification Confirmation")}
+                          className="btn-success btn-sm text-xs"
+                        >
+                          View Document
+                        </button>
+                      ) : (
+                        <span className="text-xs text-green-600 font-medium">Completed</span>
+                      )
                     ) : (
                       <button
                         onClick={() => {
