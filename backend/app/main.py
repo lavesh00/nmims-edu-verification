@@ -205,6 +205,56 @@ def _run_auto_migrations():
                     WHERE c.name = 'Unknown / Campus Not Known'
                     ON CONFLICT (school_id, campus_id) DO NOTHING;
                 """)
+
+                # Master data corrections from the official NMIMS course list
+                # (seed.py carries the same data for fresh installs). Data only,
+                # and each statement is a no-op once it has been applied.
+                #
+                # "Bachelor of Science (Animation & VFX)" is listed under the
+                # School of Design; the original seed filed it under SDSOS. Move
+                # the row while nothing references it; otherwise leave it for the
+                # requests that use it and add the School of Design entry.
+                cur.execute("""
+                    UPDATE programmes p
+                    SET school_id = sd.id
+                    FROM schools sd, schools ss, campuses c
+                    WHERE sd.code = 'SODesign' AND ss.code = 'SDSOS' AND c.name = 'Mumbai'
+                      AND p.school_id = ss.id AND p.campus_id = c.id
+                      AND p.name = 'Bachelor of Science (Animation & VFX)'
+                      AND NOT EXISTS (SELECT 1 FROM programmes x
+                                      WHERE x.school_id = sd.id AND x.name = p.name)
+                      AND NOT EXISTS (SELECT 1 FROM verification_requests vr
+                                      WHERE vr.programme_id = p.id);
+                """)
+                cur.execute("""
+                    INSERT INTO programmes (name, school_id, campus_id)
+                    SELECT 'Bachelor of Science (Animation & VFX)', sd.id, c.id
+                    FROM schools sd, campuses c
+                    WHERE sd.code = 'SODesign' AND c.name = 'Mumbai'
+                      AND NOT EXISTS (SELECT 1 FROM programmes x
+                                      WHERE x.school_id = sd.id AND x.campus_id = c.id
+                                        AND x.name = 'Bachelor of Science (Animation & VFX)');
+                """)
+                cur.execute(
+                    "UPDATE schools SET full_name = 'School of Branding and Advertising' "
+                    "WHERE code = 'SOBA' AND full_name = 'School of Branding & Advertising';"
+                )
+                # The list names SBM Hyderabad's "Post Graduate Diploma in
+                # Management - Executive" twice, once spelled "...Management(Executive)",
+                # so the dropdown showed the same programme twice. Drop the second
+                # spelling only while the first exists and no request uses it.
+                cur.execute("""
+                    DELETE FROM programmes p
+                    USING schools s, campuses c
+                    WHERE s.code = 'SBM' AND c.name = 'Hyderabad'
+                      AND p.school_id = s.id AND p.campus_id = c.id
+                      AND p.name = 'Post Graduate Diploma in Management(Executive)'
+                      AND EXISTS (SELECT 1 FROM programmes x
+                                  WHERE x.school_id = s.id AND x.campus_id = c.id
+                                    AND x.name = 'Post Graduate Diploma in Management - Executive')
+                      AND NOT EXISTS (SELECT 1 FROM verification_requests vr
+                                      WHERE vr.programme_id = p.id);
+                """)
             conn.commit()
             logger.info("Auto-migrations completed successfully.")
         except Exception as e:

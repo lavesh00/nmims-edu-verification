@@ -61,7 +61,7 @@ def seed_master_data(conn):
         ("SOPA", "School of Performing Arts"),
         ("SOHM", "School of Hospitality Management"),
         ("SOMS", "School of Mathematics, Applied Statistics & Analytics"),
-        ("SOBA", "School of Branding & Advertising"),
+        ("SOBA", "School of Branding and Advertising"),
         ("NGA-SCE", "Centre of Distance and Online Education"),
         ("SOA", "School of Aviation"),
         ("SAST", "School of Agricultural Sciences & Technology"),
@@ -177,7 +177,6 @@ def seed_master_data(conn):
         ("PGDM", "SBM", "Hyderabad"),
         ("Post Graduate Diploma in Management - Executive", "SBM", "Hyderabad"),
         ("Post Graduate Diploma in Business Management (MPE)", "SBM", "Hyderabad"),
-        ("Post Graduate Diploma in Management(Executive)", "SBM", "Hyderabad"),
         ("Master of Business Administration", "SBM", "Hyderabad"),
         # SBM Indore
         ("PG Diploma in Business Mgmt", "SBM", "Indore"),
@@ -335,7 +334,6 @@ def seed_master_data(conn):
         ("M.Sc. Statistics And Data Science", "SDSOS", "Mumbai"),
         ("B.Sc. (Applied Psychology)", "SDSOS", "Mumbai"),
         ("B.Sc. (Data Science)", "SDSOS", "Mumbai"),
-        ("Bachelor of Science (Animation & VFX)", "SDSOS", "Mumbai"),
         # SDSOS Bangalore
         ("Bachelor of Science (Statistics and Analytics)", "SDSOS", "Bangalore"),
 
@@ -425,6 +423,7 @@ def seed_master_data(conn):
         # SODesign - School of Design
         # ============================================================
         ("Bachelor of Design", "SODesign", "Mumbai"),
+        ("Bachelor of Science (Animation & VFX)", "SODesign", "Mumbai"),
 
         # ============================================================
         # SLA - Jyoti Dalal School of Liberal Arts
@@ -449,7 +448,7 @@ def seed_master_data(conn):
         ("Bachelor of Science in Mathematics (Honors)", "SOMS", "Mumbai"),
 
         # ============================================================
-        # SOBA - School of Branding & Advertising
+        # SOBA - School of Branding and Advertising
         # ============================================================
         ("Bachelor of Business Administration in Branding and Advertising", "SOBA", "Mumbai"),
 
@@ -510,7 +509,6 @@ def seed_master_data(conn):
         ("Diploma in Business Management for Bajaj Finance Limited", "NGA-SCE", "Mumbai"),
         ("Post Graduate Diploma in Banking Financial Management", "NGA-SCE", "Mumbai"),
         ("Post Graduate Diploma in Business Management", "NGA-SCE", "Mumbai"),
-        ("Post Graduate Diploma in Financial Management", "NGA-SCE", "Mumbai"),
         ("Post Graduate Diploma in General Management", "NGA-SCE", "Mumbai"),
         ("Post Graduate Diploma in Human Resource Management", "NGA-SCE", "Mumbai"),
         ("Post Graduate Diploma in International Trade Management", "NGA-SCE", "Mumbai"),
