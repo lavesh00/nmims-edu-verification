@@ -395,14 +395,22 @@ const ThirdPartyRegisterPage = () => {
           </div>
 
           <div className="mt-4">
-            <label className="flex items-center gap-2 cursor-pointer">
+            <div className="flex items-center gap-2">
               <input
+                id="agreeTerms"
                 type="checkbox"
+                className="cursor-pointer"
                 checked={formData.agreeTerms}
                 onChange={(e) => handleInputChange("agreeTerms", e.target.checked)}
               />
-              <span className="text-sm">I agree to the Terms & Conditions</span>
-            </label>
+              <label htmlFor="agreeTerms" className="text-sm cursor-pointer">
+                I agree to the
+              </label>
+              {/* New tab, so a half-filled registration form is not lost. */}
+              <Link to="/terms" target="_blank" rel="noopener noreferrer" className="text-sm text-primary underline hover:no-underline">
+                Terms &amp; Conditions
+              </Link>
+            </div>
           </div>
 
           <div className="mt-4 p-3 bg-muted border border-border text-sm text-muted-foreground">

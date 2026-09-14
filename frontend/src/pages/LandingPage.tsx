@@ -39,12 +39,6 @@ const LandingPage = () => {
               >
                 Third Party Agency Login
               </button>
-              <button
-                onClick={() => navigate("/admin/login")}
-                className="text-sm text-primary hover:underline text-center py-1"
-              >
-                University Staff / Admin Login
-              </button>
             </div>
           </div>
         </div>

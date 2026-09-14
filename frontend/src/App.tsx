@@ -26,6 +26,7 @@ const ResubmitPage = lazy(() => import("./pages/ResubmitPage"));
 const PaymentSuccessPage = lazy(() => import("./pages/PaymentSuccessPage"));
 const PaymentFailurePage = lazy(() => import("./pages/PaymentFailurePage"));
 const ResetPasswordPage = lazy(() => import("./pages/ResetPasswordPage"));
+const TermsPage = lazy(() => import("./pages/TermsPage"));
 
 // Third Party Flow
 const ThirdPartyLoginPage = lazy(() => import("./pages/ThirdPartyLoginPage"));
@@ -94,6 +95,9 @@ const App = () => (
 
             {/* Reset Password - public */}
             <Route path="/reset-password" element={<ResetPasswordPage />} />
+
+            {/* Terms & Conditions - public */}
+            <Route path="/terms" element={<TermsPage />} />
 
             {/* Third Party Flow - Login pages are public */}
             <Route path="/third-party/login" element={<ThirdPartyLoginPage />} />

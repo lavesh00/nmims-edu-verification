@@ -76,10 +76,11 @@ const SignupPage = () => {
             </div>
           </div>
           <div className="mt-4">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" checked={formData.agreeTerms} onChange={(e) => handleInputChange("agreeTerms", e.target.checked)} />
-              <span className="text-sm">I agree to the Terms & Conditions</span>
-            </label>
+            <div className="flex items-center gap-2">
+              <input id="agreeTerms" type="checkbox" className="cursor-pointer" checked={formData.agreeTerms} onChange={(e) => handleInputChange("agreeTerms", e.target.checked)} />
+              <label htmlFor="agreeTerms" className="text-sm cursor-pointer">I agree to the</label>
+              <Link to="/terms" target="_blank" rel="noopener noreferrer" className="text-sm text-primary underline hover:no-underline">Terms &amp; Conditions</Link>
+            </div>
           </div>
           <div className="mt-6 flex gap-4">
             <button type="submit" className="btn-primary" disabled={loading}>
