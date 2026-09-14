@@ -81,8 +81,11 @@ pip install -r requirements.txt
 # Configure environment
 # Edit .env if needed (defaults: db=nmims, user=postgres, password=postgres)
 
-# Run database migration and seed data
+# New (empty) database: create every table from schema.sql and seed master data
 python -m app.db.seed
+
+# Existing database created before the September 2026 schema update: run once instead
+# python -m app.db.upgrade_existing_db
 
 # Start the server
 uvicorn app.main:app --reload --port 8000
@@ -209,7 +212,8 @@ deliberately in another environment.
 
 ### Backend
 - `uvicorn app.main:app --reload` - Start dev server
-- `python -m app.db.seed` - Run migrations and seed data
+- `python -m app.db.seed` - Create all tables from `schema.sql` and seed master data (new database)
+- `python -m app.db.upgrade_existing_db` - One-time upgrade of a database created before the September 2026 schema update
 - `python -m pytest tests/` - Run the test suite
 
 ### Frontend

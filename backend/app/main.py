@@ -13,6 +13,7 @@ from slowapi.errors import RateLimitExceeded
 from app.config import CORS_ORIGINS, UPLOAD_DIR, IS_DEV, ENABLE_API_DOCS
 from app.rate_limit import limiter
 from app.database import init_pool, close_pool, get_raw_conn, put_raw_conn
+from app.db.schema_check import missing_columns
 from app.routes.auth_routes import router as auth_router
 from app.routes.master_routes import router as master_router
 from app.routes.verification_routes import router as verification_router
@@ -179,7 +180,7 @@ END $$;
 
 
 def _run_auto_migrations():
-    """Ensure fee rules have correct amounts."""
+    """Data-only fixes applied at startup. Tables and columns are defined in schema.sql."""
     try:
         conn = get_raw_conn()
         try:
@@ -194,21 +195,13 @@ def _run_auto_migrations():
                         UPDATE fee_rules SET base_amount = 10000.00 WHERE request_type = 'Urgent' AND base_amount != 10000.00;
                     END $$;
                 """)
-                cur.execute("ALTER TABLE verification_requests ADD COLUMN IF NOT EXISTS forward_reason TEXT;")
-                # Password-change timestamps let us invalidate JWTs that were
-                # issued before a password reset (see app.auth.assert_token_fresh).
-                cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ;")
-                cur.execute("ALTER TABLE agencies ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ;")
-                cur.execute("ALTER TABLE admin_users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ;")
-                # Fee exemption is an entitlement, so it must be a deliberate
-                # admin grant — never inferred from the self-declared agency_type
-                # the applicant typed into the public registration form.
-                cur.execute("ALTER TABLE agencies ADD COLUMN IF NOT EXISTS fee_exempt BOOLEAN NOT NULL DEFAULT FALSE;")
-                cur.execute("ALTER TABLE agencies ADD COLUMN IF NOT EXISTS fee_exempt_granted_by UUID;")
-                cur.execute("ALTER TABLE agencies ADD COLUMN IF NOT EXISTS fee_exempt_granted_at TIMESTAMPTZ;")
-                cur.execute("ALTER TABLE agencies ADD COLUMN IF NOT EXISTS fee_exempt_reason TEXT;")
-                # Deliberately NOT backfilled from agency_type: doing so would
-                # carry the old self-service waiver forward. Surface them instead.
+                # No table changes happen here or anywhere else in the app:
+                # schema.sql defines every table and column, and startup has
+                # already confirmed this database matches it.
+                #
+                # Fee exemption is an admin grant, deliberately not backfilled
+                # from the self-declared agency_type. Surface the accounts the
+                # old self-service waiver would have covered.
                 cur.execute(
                     "SELECT count(*) AS n FROM agencies "
                     "WHERE LOWER(COALESCE(agency_type,'')) = 'government body' AND fee_exempt = FALSE;"
@@ -222,20 +215,10 @@ def _run_auto_migrations():
                         _pending[0],
                     )
 
-                # Session revocation list, so logout actually ends a session.
-                cur.execute("""
-                    CREATE TABLE IF NOT EXISTS revoked_tokens (
-                        jti         TEXT PRIMARY KEY,
-                        expires_at  TIMESTAMPTZ NOT NULL,
-                        revoked_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                    );
-                """)
-                cur.execute("CREATE INDEX IF NOT EXISTS idx_revoked_tokens_exp ON revoked_tokens(expires_at);")
                 # A revoked token is only interesting until it would expire anyway.
                 cur.execute("DELETE FROM revoked_tokens WHERE expires_at < NOW();")
 
-                # Reviewer forward tokens are bearer credentials — give them an expiry.
-                cur.execute("ALTER TABLE forward_tokens ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;")
+                # Reviewer links issued before they had an expiry get the standard 30 days.
                 cur.execute(
                     "UPDATE forward_tokens SET expires_at = created_at + interval '30 days' "
                     "WHERE expires_at IS NULL;"
@@ -315,11 +298,39 @@ def _run_auto_migrations():
         logger.warning(f"Could not run auto-migrations: {e}")
 
 
+def _check_schema_is_current():
+    """Refuse to start against a database that lacks columns schema.sql defines.
+
+    The application never changes tables. A database created from an older
+    schema.sql would otherwise fail later, one request at a time, with errors
+    that do not say why.
+    """
+    try:
+        conn = get_raw_conn()
+    except Exception as e:
+        logger.warning(f"Could not check the database schema: {e}")
+        return
+    try:
+        with conn.cursor() as cur:
+            missing = missing_columns(cur)
+        conn.rollback()
+    finally:
+        put_raw_conn(conn)
+    if missing:
+        raise RuntimeError(
+            "The database is missing %d column(s) this version needs: %s. "
+            "For a new database run `python -m app.db.seed`. For a database created before "
+            "the September 2026 schema update run `python -m app.db.upgrade_existing_db` once, "
+            "then start the backend again." % (len(missing), ", ".join(missing))
+        )
+
+
 @app.on_event("startup")
 def startup():
     logger.info("Starting up - initializing database pool...")
     init_pool()
     logger.info("Database pool initialized.")
+    _check_schema_is_current()
     _run_auto_migrations()
 
 

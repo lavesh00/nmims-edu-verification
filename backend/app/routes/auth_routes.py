@@ -436,19 +436,6 @@ def forgot_password(request: Request, data: ForgotPasswordRequest, conn=Depends(
     token = _secrets.token_urlsafe(32)
     expires_at = datetime.now(timezone.utc) + timedelta(hours=1)
 
-    # Ensure password_reset_tokens table exists
-    execute_query(conn, """
-        CREATE TABLE IF NOT EXISTS password_reset_tokens (
-            id SERIAL PRIMARY KEY,
-            email VARCHAR(200) NOT NULL,
-            token VARCHAR(100) NOT NULL UNIQUE,
-            user_type VARCHAR(30) NOT NULL,
-            expires_at TIMESTAMPTZ NOT NULL,
-            used BOOLEAN NOT NULL DEFAULT FALSE,
-            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )
-    """)
-
     # Invalidate old tokens for this email
     execute_query(conn, "UPDATE password_reset_tokens SET used = TRUE WHERE email = %s AND used = FALSE", (email,))
 

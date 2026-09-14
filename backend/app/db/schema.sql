@@ -61,6 +61,7 @@ CREATE TABLE admin_users (
     email           VARCHAR(200),
     role            VARCHAR(50) NOT NULL DEFAULT 'admin',
     is_active       BOOLEAN NOT NULL DEFAULT TRUE,
+    password_changed_at TIMESTAMPTZ,  -- tokens issued before this are rejected
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -78,6 +79,7 @@ CREATE TABLE users (
     email_verified  BOOLEAN NOT NULL DEFAULT FALSE,
     user_type       VARCHAR(30) NOT NULL DEFAULT 'student',
     is_active       BOOLEAN NOT NULL DEFAULT TRUE,
+    password_changed_at TIMESTAMPTZ,  -- tokens issued before this are rejected
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -111,6 +113,12 @@ CREATE TABLE agencies (
     approval_date               TIMESTAMPTZ,
     rejection_remarks           TEXT,
     is_active                   BOOLEAN NOT NULL DEFAULT FALSE,
+    password_changed_at         TIMESTAMPTZ,  -- tokens issued before this are rejected
+    -- Fee exemption is granted by a super admin, never self-declared at registration.
+    fee_exempt                  BOOLEAN NOT NULL DEFAULT FALSE,
+    fee_exempt_granted_by       UUID,
+    fee_exempt_granted_at       TIMESTAMPTZ,
+    fee_exempt_reason           TEXT,
     created_at                  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at                  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -250,13 +258,40 @@ CREATE TABLE forward_tokens (
     token           TEXT NOT NULL UNIQUE,
     verification_id UUID NOT NULL REFERENCES verification_requests(id) ON DELETE CASCADE,
     email           TEXT NOT NULL,
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at      TIMESTAMPTZ   -- reviewer links stop working after this
 );
 
 CREATE INDEX idx_fwd_tokens_vid_email ON forward_tokens(verification_id, LOWER(email));
 
 -- ============================================================
--- 11. INDEXES
+-- 11. REVOKED SESSION TOKENS (logout)
+-- ============================================================
+
+CREATE TABLE revoked_tokens (
+    jti         TEXT PRIMARY KEY,
+    expires_at  TIMESTAMPTZ NOT NULL,
+    revoked_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_revoked_tokens_exp ON revoked_tokens(expires_at);
+
+-- ============================================================
+-- 12. PASSWORD RESET TOKENS
+-- ============================================================
+
+CREATE TABLE password_reset_tokens (
+    id          SERIAL PRIMARY KEY,
+    email       VARCHAR(200) NOT NULL,
+    token       VARCHAR(100) NOT NULL UNIQUE,
+    user_type   VARCHAR(30) NOT NULL,
+    expires_at  TIMESTAMPTZ NOT NULL,
+    used        BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================
+-- 13. INDEXES
 -- ============================================================
 
 -- Verification requests

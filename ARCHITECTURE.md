@@ -85,8 +85,10 @@ backend/app/
     email_service.py   # Email notifications (SMTP with console fallback)
     grayquest_service.py  # GrayQuest payment gateway integration
   db/
-    schema.sql         # PostgreSQL DDL
-    seed.py            # Migration + seed data script
+    schema.sql         # Every table and column (single source of truth)
+    seed.py            # Creates tables from schema.sql + seeds master data
+    schema_check.py    # Startup refuses a database that lacks schema.sql columns
+    upgrade_existing_db.py  # Manual one-time upgrade for pre-Sept-2026 databases
 ```
 
 ### Request Lifecycle
@@ -180,6 +182,7 @@ fee_rules (configuration table for fee calculation)
 - Fee amounts and `request_type` are always resolved server-side; `Government` (fee-exempt) is derived from the agency's registration record and can never be self-declared.
 
 ### Deployment notes
+- The application never changes tables. `schema.sql` defines every table and column; `python -m app.db.seed` creates them on a new database. On startup the backend compares the database with `schema.sql` and refuses to start, naming the missing columns, if they differ. A database created before the September 2026 schema update is brought up to date once with `python -m app.db.upgrade_existing_db`.
 - Uvicorn trusts `X-Forwarded-*` only from `--forwarded-allow-ips` (default `127.0.0.1`). **Never set it to `*`** on an internet-facing deployment: it would let any client spoof its IP and bypass both rate limiting and the webhook IP allowlist.
 - `GQ_WEBHOOK_ALLOWED_IPS` is matched against the real TCP peer address. Behind a reverse proxy, list the proxy's address.
 - Run uvicorn with `--no-server-header` to stop advertising the server build.
