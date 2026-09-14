@@ -652,30 +652,68 @@ def seed_master_data(conn):
 
 
 def seed_admin(conn):
-    """Seed default admin user. Password is read from ADMIN_DEFAULT_PASSWORD env var — never hardcoded."""
+    """Create the first super admin from the ADMIN_DEFAULT_* settings in .env.
+
+    Runs only while the database has no admin account at all, so re-running the
+    seed or changing these settings later never adds a second super admin.
+    Further admins are created from the Admin Dashboard.
+    """
     import os as _os
     import secrets as _secrets
+    from fastapi import HTTPException
+    from app.security import validate_email_address, validate_password
+
     with conn.cursor() as cur:
-        cur.execute("SELECT COUNT(*) FROM admin_users WHERE username = 'admin'")
+        cur.execute("SELECT COUNT(*) FROM admin_users")
         if cur.fetchone()[0] > 0:
-            print("[SKIP] Admin user already exists.")
+            print("[SKIP] An admin account already exists (ADMIN_DEFAULT_* settings are only used for the first one).")
             return
 
+        username = _os.getenv("ADMIN_DEFAULT_USERNAME", "").strip() or "admin"
+        full_name = _os.getenv("ADMIN_DEFAULT_FULL_NAME", "").strip() or "System Administrator"
+        email = _os.getenv("ADMIN_DEFAULT_EMAIL", "").strip() or None
         password = _os.getenv("ADMIN_DEFAULT_PASSWORD", "")
-        if not password:
-            # Generate a secure random password and print it once — the operator must save it
+
+        # Same limits as creating an admin from the dashboard.
+        problems = []
+        if not 3 <= len(username) <= 100:
+            problems.append("ADMIN_DEFAULT_USERNAME must be 3-100 characters")
+        if len(full_name) > 200:
+            problems.append("ADMIN_DEFAULT_FULL_NAME must be at most 200 characters")
+        if email:
+            try:
+                email = validate_email_address(email, "ADMIN_DEFAULT_EMAIL")
+            except HTTPException as e:
+                problems.append(str(e.detail))
+        generated = not password
+        if generated:
             password = _secrets.token_urlsafe(16)
+        else:
+            try:
+                validate_password(password)
+            except HTTPException as e:
+                problems.append("ADMIN_DEFAULT_PASSWORD: %s" % e.detail)
+        if problems:
+            print("[STOP] Cannot create the first admin: %s." % "; ".join(problems))
+            print("       Fix these in backend/.env and run the seed again.")
+            sys.exit(1)
+
+        if generated:
+            # Printed once so the operator can sign in; they must save it now.
             print(f"[WARN] ADMIN_DEFAULT_PASSWORD not set. Generated random password: {password}")
             print("[WARN] Save this password now — it will not be shown again.")
+        if not email:
+            print("[WARN] ADMIN_DEFAULT_EMAIL not set: 'Forgot Password?' cannot be used for this admin "
+                  "until an email is added.")
 
         password_hash = bcrypt.hash(password)
         cur.execute(
             """INSERT INTO admin_users (username, password_hash, full_name, email, role)
                VALUES (%s, %s, %s, %s, %s)""",
-            ("admin", password_hash, "System Administrator", "admin@nmims.edu", "super_admin"),
+            (username, password_hash, full_name, email, "super_admin"),
         )
     conn.commit()
-    print("[OK] Default admin user created (username: admin).")
+    print(f"[OK] First admin created (username: {username}, role: super_admin).")
 
 
 def seed_fee_rules(conn):

@@ -84,10 +84,12 @@ pip install -r requirements.txt
 
 # Configure environment: copy the example (Windows: copy .env.example .env), then edit it
 cp .env.example .env
-# On a server set at least DATABASE_URL, ENVIRONMENT=production and a new JWT_SECRET:
+# On a server set at least DATABASE_URL, ENVIRONMENT=production, the first admin
+# (ADMIN_DEFAULT_USERNAME, ADMIN_DEFAULT_EMAIL, ADMIN_DEFAULT_PASSWORD) and a new JWT_SECRET:
 #   python -c "import secrets; print(secrets.token_urlsafe(48))"
 
-# Create every table from schema.sql and seed master data.
+# Create every table from schema.sql and seed master data, plus the first
+# admin from the ADMIN_DEFAULT_* settings in .env (see "Default Credentials").
 # Safe to run again: existing tables and data are left as they are.
 python -m app.db.seed
 
@@ -117,15 +119,26 @@ The app will be available at `http://localhost:8080`.
 
 ### Default Credentials
 
-The seed script creates an `admin` super-admin account on **first run only**. Its
-password comes from `ADMIN_DEFAULT_PASSWORD`; if that is unset, a random password
-is generated and printed to the console once.
+The seed creates the first super-admin account from these settings in
+`backend/.env`, on **first run only** (while the database has no admin account):
 
-`ADMIN_DEFAULT_PASSWORD` is intentionally left empty in a running deployment — it
-is read only when no admin row exists, so a value sitting there afterwards is
-stale and misleading. To reset a forgotten admin password, update the row
-directly with a fresh bcrypt hash and set `password_changed_at = NOW()` (which
-also invalidates any existing session for that account).
+| Setting | Used for | If left empty |
+|---|---|---|
+| `ADMIN_DEFAULT_USERNAME` | Sign-in username | `admin` |
+| `ADMIN_DEFAULT_FULL_NAME` | Name shown in the admin list | `System Administrator` |
+| `ADMIN_DEFAULT_EMAIL` | Where "Forgot Password?" reset links are sent. Use a mailbox you control. | No email: password reset is unavailable for this account |
+| `ADMIN_DEFAULT_PASSWORD` | Sign-in password, 8–128 characters | A random password is generated and printed once |
+
+An invalid value stops the seed with a message naming the setting. Changing
+these after the account exists has no effect: they are read only while there is
+no admin account, so re-running the seed never adds a second super admin.
+
+Clear `ADMIN_DEFAULT_PASSWORD` once the account exists; a value left there is
+stale and misleading. Further admins, each with their own username, name, email,
+password and role, are created by a super admin under Admin Dashboard → Admins.
+To reset a forgotten admin password without email, update the row directly with
+a fresh bcrypt hash and set `password_changed_at = NOW()` (which also invalidates
+any existing session for that account).
 
 Students and agencies register through the UI. Agency accounts additionally
 require admin approval before they can sign in.
@@ -194,6 +207,12 @@ ENABLE_API_DOCS=false             # Swagger/ReDoc/openapi.json; defaults to on o
 # ── Rate limiting ──
 RATE_LIMIT_STORAGE_URI=           # e.g. redis://localhost:6379/0 — required if you run >1 uvicorn worker
 RATE_LIMIT_DEFAULT=60/minute      # global per-IP ceiling; per-route limits on auth/public endpoints are fixed in code
+
+# ── First admin account (first seed only; see "Default Credentials") ──
+ADMIN_DEFAULT_USERNAME=admin
+ADMIN_DEFAULT_FULL_NAME="System Administrator"
+ADMIN_DEFAULT_EMAIL=<mailbox-you-control>      # receives admin password-reset links
+ADMIN_DEFAULT_PASSWORD=<8-128 characters>      # clear it once the account exists
 ```
 
 > **Email notes:**
