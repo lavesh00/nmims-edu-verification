@@ -42,6 +42,15 @@ def get_campuses(school_id: Optional[int] = Query(None), conn=Depends(get_db)):
     return {"campuses": [{"id": r["id"], "name": r["name"]} for r in rows]}
 
 
+def _programmes_out(rows):
+    return {
+        "programmes": [
+            {"id": r["id"], "name": r["name"], "schoolId": r["school_id"], "campusId": r["campus_id"]}
+            for r in (rows or [])
+        ]
+    }
+
+
 @router.get("/programmes")
 def get_programmes(
     school_id: Optional[int] = Query(None),
@@ -61,12 +70,24 @@ def get_programmes(
 
     query += " ORDER BY name"
     rows = execute_query(conn, query, params if params else None, fetch_all=True)
-    return {
-        "programmes": [
-            {"id": r["id"], "name": r["name"], "schoolId": r["school_id"], "campusId": r["campus_id"]}
-            for r in rows
-        ]
-    }
+
+    if school_id and campus_id and not rows:
+        # Nothing is recorded for this campus: either the "Unknown / Campus Not
+        # Known" placeholder, or a campus the official NMIMS list gives the
+        # school without listing any course there (STME Hyderabad, SOL
+        # Chandigarh, ...). An empty list leaves the required Programme field
+        # unfillable, so offer every programme the school runs instead, one
+        # entry per name (the same programme exists once per campus).
+        rows = execute_query(
+            conn,
+            """SELECT DISTINCT ON (name) id, name, school_id, campus_id
+               FROM programmes
+               WHERE school_id = %s
+               ORDER BY name, id""",
+            (school_id,),
+            fetch_all=True,
+        )
+    return _programmes_out(rows)
 
 
 @router.get("/fee-rules")
