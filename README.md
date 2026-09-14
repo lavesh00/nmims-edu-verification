@@ -60,6 +60,10 @@ around `<Routes>` handles the loading state.
 ```bash
 # Create the PostgreSQL database
 psql -U postgres -c "CREATE DATABASE nmims;"
+
+# On a server, prefer a dedicated login that owns the database (no superuser needed):
+#   psql -U postgres -c "CREATE ROLE nmims_app LOGIN PASSWORD 'choose-a-password';"
+#   psql -U postgres -c "CREATE DATABASE nmims OWNER nmims_app;"
 ```
 
 ### 2. Backend Setup
@@ -78,13 +82,17 @@ source venv/bin/activate
 # Install dependencies
 pip install -r requirements.txt
 
-# Configure environment
-# Edit .env if needed (defaults: db=nmims, user=postgres, password=postgres)
+# Configure environment: copy the example (Windows: copy .env.example .env), then edit it
+cp .env.example .env
+# On a server set at least DATABASE_URL, ENVIRONMENT=production and a new JWT_SECRET:
+#   python -c "import secrets; print(secrets.token_urlsafe(48))"
 
-# New (empty) database: create every table from schema.sql and seed master data
+# Create every table from schema.sql and seed master data.
+# Safe to run again: existing tables and data are left as they are.
 python -m app.db.seed
 
-# Existing database created before the September 2026 schema update: run once instead
+# Only for a database created before the September 2026 schema update
+# (the seed or the backend says so and names the missing columns): run once
 # python -m app.db.upgrade_existing_db
 
 # Start the server
@@ -247,6 +255,12 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-server-header
 Set `ENVIRONMENT=production` (anything unrecognised is treated as production, so
 a typo fails safe rather than silently relaxing cookie flags and the webhook
 allowlist).
+
+`DATABASE_URL` accepts `postgresql://` or `postgres://`, an omitted port and
+options such as `?sslmode=require`; percent-encode `/`, `#` or `?` in the
+password (`/` as `%2F`). The backend refuses to start with the placeholder
+`JWT_SECRET` from `.env.example`, and refuses a database that does not match
+`schema.sql` - the log names the missing columns and the command that fixes them.
 
 > **Do not** pass `--forwarded-allow-ips="*"`. Uvicorn would then trust the
 > `X-Forwarded-For` header from any client, letting an attacker spoof their IP

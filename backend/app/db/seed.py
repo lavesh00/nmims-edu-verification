@@ -1,6 +1,8 @@
 """
 Seed script: creates tables, seeds schools/campuses/programmes, admin user, and fee rules.
 Run with: python -m app.db.seed
+
+Running it again is safe: existing tables and data are left as they are.
 """
 import os
 import sys
@@ -20,6 +22,7 @@ bcrypt = _BcryptHelper()
 # Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from app.config import DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD
+from app.db.schema_check import missing_columns
 
 
 def get_conn():
@@ -700,12 +703,30 @@ def seed_fee_rules(conn):
     print("[OK] Fee rules seeded.")
 
 
+def schema_exists(conn):
+    with conn.cursor() as cur:
+        cur.execute("SELECT to_regclass('schools') IS NOT NULL")
+        return cur.fetchone()[0]
+
+
 def main():
     print("Connecting to database...")
     conn = get_conn()
     try:
-        print("Creating schema...")
-        run_schema(conn)
+        if schema_exists(conn):
+            # Never run schema.sql over existing tables: it would stop at the
+            # first table that already exists. Check they match it instead.
+            with conn.cursor() as cur:
+                missing = missing_columns(cur)
+            conn.rollback()
+            if missing:
+                print("[STOP] The tables already exist but are missing: %s" % ", ".join(missing))
+                print("       Run `python -m app.db.upgrade_existing_db` once, then run the seed again.")
+                sys.exit(1)
+            print("[SKIP] Tables already exist and match schema.sql.")
+        else:
+            print("Creating schema...")
+            run_schema(conn)
         print("Seeding master data...")
         seed_master_data(conn)
         print("Seeding admin user...")

@@ -1,6 +1,7 @@
 import os
 import logging
 import secrets
+from urllib.parse import parse_qsl, unquote, urlsplit
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -41,6 +42,13 @@ if not _jwt_secret_env or len(_jwt_secret_env) < 32:
             "JWT_SECRET must be set to a strong value (>=32 characters) in production. "
             "Set JWT_SECRET in your environment or .env file."
         )
+# The value in .env.example is public and long enough to pass the length check,
+# so refuse it by name rather than let a copied example sign sessions.
+if not _is_dev and "change-me" in _jwt_secret_env.lower():
+    raise RuntimeError(
+        "JWT_SECRET is still the placeholder from .env.example. Generate a real one with: "
+        "python -c \"import secrets; print(secrets.token_urlsafe(48))\""
+    )
 JWT_SECRET = _jwt_secret_env
 IS_DEV = _is_dev  # exported for cookie Secure flag in auth routes
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
@@ -126,8 +134,34 @@ GQ_WEBHOOK_ALLOWED_IPS = [
 ]
 
 # Parse DB URL components
-_db = DATABASE_URL.replace("postgresql://", "")
-_userpass, _hostdb = _db.split("@")
-DB_USER, DB_PASSWORD = _userpass.split(":")
-_hostport, DB_NAME = _hostdb.split("/")
-DB_HOST, DB_PORT = _hostport.split(":") if ":" in _hostport else (_hostport, "5432")
+def _parse_database_url(url):
+    """Split DATABASE_URL into connection parts.
+
+    Accepts postgresql:// and postgres:// URLs, an omitted port, query options
+    such as ?sslmode=require, and a percent-encoded user or password. A
+    password containing / # or ? must be encoded (/ as %2F); @ and : work
+    either way.
+    """
+    parts = urlsplit((url or "").strip())
+    if parts.scheme not in ("postgresql", "postgres") or not parts.hostname or not parts.path.strip("/"):
+        raise RuntimeError(
+            "DATABASE_URL must look like postgresql://USER:PASSWORD@HOST:PORT/DBNAME "
+            "(percent-encode / # ? in the password)."
+        )
+    options = dict(parse_qsl(parts.query))
+    return {
+        "user": unquote(parts.username or ""),
+        "password": unquote(parts.password or ""),
+        "host": parts.hostname,
+        "port": str(parts.port or 5432),
+        "dbname": unquote(parts.path.strip("/")),
+        "sslmode": options.get("sslmode"),
+    }
+
+
+_db = _parse_database_url(DATABASE_URL)
+DB_USER, DB_PASSWORD = _db["user"], _db["password"]
+DB_HOST, DB_PORT, DB_NAME = _db["host"], _db["port"], _db["dbname"]
+if _db["sslmode"]:
+    # libpq reads PGSSLMODE for every connection this process opens.
+    os.environ.setdefault("PGSSLMODE", _db["sslmode"])
