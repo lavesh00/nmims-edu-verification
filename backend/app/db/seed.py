@@ -48,7 +48,8 @@ def seed_master_data(conn):
         ("PDSE", "Pravin Dalal School of Entrepreneurship & Family Business Management"),
         ("ASMSOC", "Anil Surendra Modi School of Commerce"),
         ("SOC", "School of Commerce"),
-        ("SOL", "Kirit P. Mehta School of Law"),
+        ("KPMSOL", "Kirit P. Mehta School of Law"),
+        ("SOL", "School of Law"),
         ("SPPSPTM", "Shobhaben Pratapbhai Patel School of Pharmacy & Technology Management"),
         ("SPTM", "School of Pharmacy & Technology Management"),
         ("SDSOS", "Sunandan Divatia School of Science"),
@@ -82,7 +83,8 @@ def seed_master_data(conn):
         "PDSE": ["Mumbai"],
         "ASMSOC": ["Mumbai"],
         "SOC": ["Bangalore", "Navi Mumbai", "Hyderabad", "Indore", "Chandigarh", "Dhule"],
-        "SOL": ["Mumbai", "Bangalore", "Navi Mumbai", "Indore", "Hyderabad", "Chandigarh"],
+        "KPMSOL": ["Mumbai"],
+        "SOL": ["Bangalore", "Navi Mumbai", "Indore", "Hyderabad", "Chandigarh"],
         "SPPSPTM": ["Mumbai"],
         "SPTM": ["Shirpur", "Hyderabad", "Indore"],
         "SDSOS": ["Mumbai", "Bangalore"],
@@ -393,18 +395,21 @@ def seed_master_data(conn):
         ("B.Sc. Economics", "SOE", "Navi Mumbai"),
 
         # ============================================================
-        # SOL - Kirit P. Mehta School of Law
+        # KPMSOL - Kirit P. Mehta School of Law (Mumbai)
         # ============================================================
-        ("BA L.L.B (Hons)", "SOL", "Mumbai"),
-        ("BBA L.L.B(Hons)", "SOL", "Mumbai"),
-        ("LL.M (Corporate Law)", "SOL", "Mumbai"),
-        ("LL.M (Intellectual Property Law)", "SOL", "Mumbai"),
-        ("Certi. Course in Intellectual Property", "SOL", "Mumbai"),
-        ("DIPLOMA IN DRUG REGULATORY IP", "SOL", "Mumbai"),
-        ("P G Diploma in IPRM", "SOL", "Mumbai"),
-        ("PG Dip. In Patent Law and Practice", "SOL", "Mumbai"),
-        ("LL.M (Constitutional Law)", "SOL", "Mumbai"),
-        ("LL.M (Financial Regulations)", "SOL", "Mumbai"),
+        ("BA L.L.B (Hons)", "KPMSOL", "Mumbai"),
+        ("BBA L.L.B(Hons)", "KPMSOL", "Mumbai"),
+        ("LL.M (Corporate Law)", "KPMSOL", "Mumbai"),
+        ("LL.M (Intellectual Property Law)", "KPMSOL", "Mumbai"),
+        ("Certi. Course in Intellectual Property", "KPMSOL", "Mumbai"),
+        ("DIPLOMA IN DRUG REGULATORY IP", "KPMSOL", "Mumbai"),
+        ("P G Diploma in IPRM", "KPMSOL", "Mumbai"),
+        ("PG Dip. In Patent Law and Practice", "KPMSOL", "Mumbai"),
+        ("LL.M (Constitutional Law)", "KPMSOL", "Mumbai"),
+        ("LL.M (Financial Regulations)", "KPMSOL", "Mumbai"),
+        # ============================================================
+        # SOL - School of Law (Bangalore, Navi Mumbai, Indore, Hyderabad, Chandigarh)
+        # ============================================================
         # SOL Bangalore
         ("B.A. LL.B.(Hons.)", "SOL", "Bangalore"),
         ("B.B.A. LLB (HONS.)", "SOL", "Bangalore"),

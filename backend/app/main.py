@@ -130,6 +130,54 @@ os.makedirs(os.path.join(UPLOAD_DIR, "incorporation_certificates"), exist_ok=Tru
 os.makedirs(os.path.join(UPLOAD_DIR, "id_proofs"), exist_ok=True)
 
 
+# The official NMIMS list names the law school by campus: "Kirit P. Mehta School
+# of Law" in Mumbai, "School of Law" in Bengaluru, Navi Mumbai, Indore, Hyderabad
+# and Chandigarh -- the same split the portal already makes for engineering,
+# commerce, pharmacy, science and economics. Earlier data kept one school for all
+# six campuses. This separates them once: the existing school keeps Mumbai (code
+# KPMSOL), a new "School of Law" (code SOL) takes the other five campuses with
+# their programmes, and requests filed against those campuses or programmes
+# follow. Data only, and it does nothing unless the old layout is still present.
+_SPLIT_SCHOOL_OF_LAW = """
+DO $$
+DECLARE
+    kpm INTEGER;
+    law INTEGER;
+    other_campuses INTEGER[];
+BEGIN
+    SELECT id INTO kpm FROM schools
+     WHERE code = 'SOL' AND full_name = 'Kirit P. Mehta School of Law';
+    IF kpm IS NULL
+       OR EXISTS (SELECT 1 FROM schools WHERE full_name = 'School of Law')
+       OR EXISTS (SELECT 1 FROM schools WHERE code = 'KPMSOL') THEN
+        RETURN;
+    END IF;
+
+    SELECT array_agg(id) INTO other_campuses FROM campuses
+     WHERE name IN ('Bangalore', 'Navi Mumbai', 'Indore', 'Hyderabad', 'Chandigarh');
+
+    UPDATE schools SET code = 'KPMSOL' WHERE id = kpm;
+    INSERT INTO schools (code, full_name) VALUES ('SOL', 'School of Law') RETURNING id INTO law;
+
+    INSERT INTO school_campuses (school_id, campus_id)
+    SELECT law, c.id FROM campuses c
+     WHERE c.id = ANY(other_campuses) OR c.name = 'Unknown / Campus Not Known'
+    ON CONFLICT (school_id, campus_id) DO NOTHING;
+
+    UPDATE programmes SET school_id = law
+     WHERE school_id = kpm AND campus_id = ANY(other_campuses);
+
+    UPDATE verification_requests SET school_id = law
+     WHERE school_id = kpm
+       AND (campus_id = ANY(other_campuses)
+            OR programme_id IN (SELECT id FROM programmes WHERE school_id = law));
+
+    DELETE FROM school_campuses
+     WHERE school_id = kpm AND campus_id = ANY(other_campuses);
+END $$;
+"""
+
+
 def _run_auto_migrations():
     """Ensure fee rules have correct amounts."""
     try:
@@ -255,6 +303,7 @@ def _run_auto_migrations():
                       AND NOT EXISTS (SELECT 1 FROM verification_requests vr
                                       WHERE vr.programme_id = p.id);
                 """)
+                cur.execute(_SPLIT_SCHOOL_OF_LAW)
             conn.commit()
             logger.info("Auto-migrations completed successfully.")
         except Exception as e:
