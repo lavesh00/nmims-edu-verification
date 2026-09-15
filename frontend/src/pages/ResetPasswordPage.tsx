@@ -89,8 +89,7 @@ const ResetPasswordPage = () => {
                   <p className="font-semibold text-green-700">Password Reset Successful!</p>
                   <p className="text-sm text-muted-foreground">You can now log in with your new password.</p>
                   <div className="flex gap-3 justify-center">
-                    <button onClick={() => navigate("/admin/login")} className="btn-primary">Admin Login</button>
-                    <button onClick={() => navigate("/third-party/login")} className="btn-secondary">Third Party Login</button>
+                    <button onClick={() => navigate("/third-party/login")} className="btn-primary">Third Party Login</button>
                   </div>
                 </div>
               ) : (
@@ -173,8 +172,6 @@ const ResetPasswordPage = () => {
                   </button>
 
                   <div className="flex gap-3 justify-center text-sm">
-                    <button type="button" onClick={() => navigate("/admin/login")} className="text-primary hover:underline">Admin Login</button>
-                    <span className="text-gray-300">|</span>
                     <button type="button" onClick={() => navigate("/third-party/login")} className="text-primary hover:underline">Third Party Login</button>
                     <span className="text-gray-300">|</span>
                     <button type="button" onClick={() => navigate("/")} className="text-muted-foreground hover:underline">Home</button>
