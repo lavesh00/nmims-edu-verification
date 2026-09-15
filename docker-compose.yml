@@ -1,0 +1,94 @@
+# NMIMS Verification Portal: backend API + website.
+#
+# The database is NOT part of this file: in production point DATABASE_URL in
+# backend/.env at a managed or separately run PostgreSQL. For development and
+# testing, add PostgreSQL in Docker with docker-compose.local-db.yml.
+#
+# Settings: backend/.env (application) and .env next to this file (Docker
+# Compose variables, see .env.docker.example). Full steps: README, "Docker deployment".
+
+name: nmims-verification
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: nmims-verification-backend
+    env_file:
+      - backend/.env
+    environment:
+      UPLOAD_DIR: /app/uploads
+    # Trust X-Forwarded-For only from the website container, so rate limits and
+    # the payment-webhook IP allowlist see each visitor's real address.
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --no-server-header
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - ${NGINX_IP:-172.28.5.10}
+    volumes:
+      - uploads:/app/uploads
+    extra_hosts:
+      # Lets DATABASE_URL use host.docker.internal for a PostgreSQL on this server.
+      - "host.docker.internal:host-gateway"
+    networks:
+      - app
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging: *default-logging
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: /api
+    image: nmims-verification-frontend
+    environment:
+      TRUSTED_PROXY: ${TRUSTED_PROXY:-127.0.0.1}
+    ports:
+      - "${HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      app:
+        ipv4_address: ${NGINX_IP:-172.28.5.10}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging: *default-logging
+
+networks:
+  app:
+    ipam:
+      config:
+        - subnet: ${DOCKER_SUBNET:-172.28.5.0/24}
+          # Fixed, so an HTTPS proxy on this server can be trusted by address:
+          # its requests arrive from the gateway (see TRUSTED_PROXY).
+          gateway: ${DOCKER_GATEWAY:-172.28.5.1}
+          # Containers get addresses from this range; NGINX_IP and the gateway stay outside it.
+          ip_range: ${DOCKER_IP_RANGE:-172.28.5.128/25}
+
+volumes:
+  # Uploaded certificates, ID proofs and generated letters. Back this up.
+  uploads:

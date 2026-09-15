@@ -182,6 +182,7 @@ fee_rules (configuration table for fee calculation)
 - Fee amounts and `request_type` are always resolved server-side; `Government` (fee-exempt) is derived from the agency's registration record and can never be self-declared.
 
 ### Deployment notes
+- Docker (`docker-compose.yml`): the backend container runs as a non-root user with uploads in a volume; the website container (nginx) serves the SPA and proxies `/api`, so the browser uses one origin. Uvicorn trusts `X-Forwarded-For` only from nginx's fixed address on the internal network, and nginx only from `TRUSTED_PROXY`. PostgreSQL in Docker (`docker-compose.local-db.yml`) is for development and testing. See README, "Docker deployment".
 - The application never changes tables. `schema.sql` defines every table and column; `python -m app.db.seed` creates them on a new database. On startup the backend compares the database with `schema.sql` and refuses to start, naming the missing columns, if they differ. A database created before the September 2026 schema update is brought up to date once with `python -m app.db.upgrade_existing_db`.
 - Uvicorn trusts `X-Forwarded-*` only from `--forwarded-allow-ips` (default `127.0.0.1`). **Never set it to `*`** on an internet-facing deployment: it would let any client spoof its IP and bypass both rate limiting and the webhook IP allowlist.
 - `GQ_WEBHOOK_ALLOWED_IPS` is matched against the real TCP peer address. Behind a reverse proxy, list the proxy's address.

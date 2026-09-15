@@ -1,0 +1,15 @@
+# Used by the backend image, whose build context is the repository root.
+# Send only what the image needs; never secrets, virtualenvs or uploads.
+*
+!backend
+!frontend/public/nmims-logo1.jpeg
+
+backend/venv
+backend/.venv
+backend/.env
+backend/.env.*
+backend/uploads
+backend/.pytest_cache
+backend/Dockerfile
+**/__pycache__
+**/*.pyc

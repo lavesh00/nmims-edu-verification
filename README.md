@@ -24,6 +24,8 @@ nmims-veriedu/
       context/       # AuthContext — session state
       hooks/         # useDocumentViewer and friends
       pages/         # One component per route (lazy-loaded)
+    nginx/           # nginx config for the Docker website image
+    Dockerfile       # Website image: build + nginx
   backend/           # Python FastAPI server
     app/
       routes/        # auth, master, verification, payment, admin
@@ -31,6 +33,10 @@ nmims-veriedu/
       security.py    # Shared upload/identifier/password controls
       rate_limit.py  # Single shared limiter
     tests/           # pytest suite
+    Dockerfile       # API image
+  docker-compose.yml           # Docker: backend + website (database from DATABASE_URL)
+  docker-compose.local-db.yml  # Docker: optional PostgreSQL for development/testing
+  .env.docker.example          # Docker Compose settings (copy to .env)
   README.md
   ARCHITECTURE.md
   MODULES.md
@@ -54,6 +60,10 @@ around `<Routes>` handles the loading state.
 - **PostgreSQL** 14+
 
 ## Quick Start
+
+There are two ways to run the portal: the manual setup below (local development or a
+traditional server), or [Docker deployment](#docker-deployment) (containers,
+recommended for servers).
 
 ### 1. Database Setup
 
@@ -221,6 +231,19 @@ ADMIN_DEFAULT_PASSWORD=<8-128 characters>      # clear it once the account exist
 > - **For Gmail:** Go to [Google Account > Security > App Passwords](https://myaccount.google.com/apppasswords) to generate an App Password. You must have 2-Step Verification enabled. Use the generated 16-character password as `SMTP_PASSWORD`.
 > - The portal sends emails for: approval notifications, rejection notifications, tracking info with invoice link, forwarding requests to reviewers, and password reset links.
 
+### Docker Compose (`.env`, Docker deployment only)
+
+Copy `.env.docker.example` to `.env` next to `docker-compose.yml`. Application
+settings stay in `backend/.env`; this file only configures the containers.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `HTTP_PORT` | `8080` | Port on the server where the website and `/api` are served |
+| `HTTP_BIND` | `0.0.0.0` | `127.0.0.1` makes the port reachable only from a proxy on the same server |
+| `TRUSTED_PROXY` | `127.0.0.1` | Address of the HTTPS proxy allowed to pass visitors' addresses ([details](#4-https-and-visitor-addresses)) |
+| `DOCKER_SUBNET`, `DOCKER_GATEWAY`, `DOCKER_IP_RANGE`, `NGINX_IP` | `172.28.5.0/24`, `172.28.5.1`, `172.28.5.128/25`, `172.28.5.10` | Internal Docker network; change together only if the range is already in use |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | `nmims`, `nmims_app`, none | PostgreSQL in Docker (`docker-compose.local-db.yml` only) |
+
 ### Frontend (`frontend/.env`)
 ```env
 VITE_API_URL=http://localhost:8000/api
@@ -265,7 +288,169 @@ the DB dependency is overridden in the fixtures.
 If you change how a response is shaped or who may call an endpoint, add a case
 there so the boundary stays pinned.
 
+## Docker deployment
+
+The Docker setup runs two containers:
+
+- **backend**: the FastAPI API, running as a non-root user. Uploaded certificates,
+  ID proofs and generated letters are kept in the `uploads` volume.
+- **frontend**: nginx serving the built React app. It forwards `/api` to the
+  backend, so the browser talks to a single address and no CORS setup is needed.
+  It sends the same security headers as `vercel.json`, and every page can be
+  refreshed.
+
+The database is not one of these containers; see [Choose the database](#2-choose-the-database).
+The manual method ([Quick Start](#quick-start), [Deploying the backend](#deploying-the-backend),
+[Deploying the frontend](#deploying-the-frontend)) still works and is unchanged.
+
+**Requirements**
+
+- Docker Engine 24+ with Docker Compose v2 (the `docker compose` command; the old
+  `docker-compose` v1 is not supported)
+- about 3 GB of free disk space for images and build cache
+- HTTPS in front of the site in production: session cookies are `Secure`, so
+  browsers keep a login only over HTTPS (or on `localhost`)
+
+| File | Purpose |
+|---|---|
+| `docker-compose.yml` | Backend and website; the database comes from `DATABASE_URL` |
+| `docker-compose.local-db.yml` | Optional PostgreSQL in Docker, for development and testing |
+| `.env.docker.example` | Docker Compose settings: port, HTTPS proxy, network, Docker database. Copy to `.env` |
+| `backend/Dockerfile`, `frontend/Dockerfile`, `frontend/nginx/` | Image definitions and the nginx configuration |
+
+`.env` and `backend/.env` are ignored by git and never copied into the images.
+
+### 1. Configure
+
+From the repository root:
+
+```bash
+cp .env.docker.example .env
+cp backend/.env.example backend/.env
+```
+
+In `backend/.env` set, as for a manual deployment ([Environment Variables](#environment-variables)):
+
+- `ENVIRONMENT=production`
+- `JWT_SECRET`: a new random value, e.g. from `openssl rand -base64 48`
+- `FRONTEND_URL` and `CORS_ORIGINS`: the site's public address, e.g. `https://verification.example.edu`
+- `DATABASE_URL`: see the next step
+- the first admin: `ADMIN_DEFAULT_USERNAME`, `ADMIN_DEFAULT_FULL_NAME`, `ADMIN_DEFAULT_EMAIL`, `ADMIN_DEFAULT_PASSWORD`
+- the SMTP and GrayQuest settings
+
+`UPLOAD_DIR` is set by Docker Compose. In `.env`, `HTTP_PORT` (default `8080`) is the
+port the site is served on.
+
+### 2. Choose the database
+
+**Production: an existing PostgreSQL 14+**, either a managed service or a separately
+administered server. Put its address in `DATABASE_URL` in `backend/.env`:
+
+- On another machine: `postgresql://USER:PASSWORD@db.example.internal:5432/nmims`
+- On this same server: use `host.docker.internal` as the host, e.g.
+  `postgresql://USER:PASSWORD@host.docker.internal:5432/nmims`. Inside a container
+  `localhost` is the container itself. PostgreSQL must listen on the Docker bridge
+  address (`listen_addresses`, usually `172.17.0.1` or `*`) and `pg_hba.conf` must
+  allow the Docker network (`172.28.5.0/24` by default).
+
+The commands below then use plain `docker compose`.
+
+**Development and testing: PostgreSQL in Docker.** It is quick to create and to throw
+away, but production use needs careful management of data persistence: the data
+lives only in the `pgdata` volume, so backups, PostgreSQL upgrades and monitoring are
+your responsibility, and `docker compose down -v` deletes it. To use it, set
+`POSTGRES_PASSWORD` in `.env` (letters, digits, `-` and `_`) and pass both compose
+files to every command:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.local-db.yml build
+docker compose -f docker-compose.yml -f docker-compose.local-db.yml run --rm backend python -m app.db.seed
+docker compose -f docker-compose.yml -f docker-compose.local-db.yml up -d
+```
+
+`DATABASE_URL` in `backend/.env` is then ignored and the backend connects to the `db`
+container. The database port is not published outside Docker.
+
+### 3. Build, create the tables, start
+
+```bash
+docker compose build
+docker compose run --rm backend python -m app.db.seed
+docker compose up -d
+```
+
+- The first build downloads base images and dependencies and takes a few minutes.
+- The seed creates the tables from `schema.sql`, the master data and the first admin.
+  It is safe to run again. The backend refuses to start until the database has been
+  seeded, and its log names the missing columns.
+- `docker compose ps` should show `backend` and `frontend` as `healthy` within a minute.
+- Open `http://SERVER:8080` (or your `HTTP_PORT`).
+
+### 4. HTTPS and visitor addresses
+
+The containers serve plain HTTP on `HTTP_PORT`. Put the server's HTTPS proxy (nginx,
+Apache, IIS or a load balancer) in front of it, forwarding every path to
+`http://127.0.0.1:HTTP_PORT` (or the server's address) with the `Host`,
+`X-Forwarded-For` and `X-Forwarded-Proto` headers.
+
+So that rate limiting and the GrayQuest webhook allowlist see each visitor's real
+address, set these in `.env`:
+
+| Your setup | `HTTP_BIND` | `TRUSTED_PROXY` |
+|---|---|---|
+| HTTPS proxy on the same server | `127.0.0.1` | the `DOCKER_GATEWAY` value (`172.28.5.1`) |
+| HTTPS proxy or load balancer on another machine | `0.0.0.0` (firewall the port to that machine) | that machine's IP address |
+| No proxy, e.g. an internal test | `0.0.0.0` | `127.0.0.1` |
+
+Only the `TRUSTED_PROXY` address may pass `X-Forwarded-For`; the header is ignored from
+anyone else, so visitors cannot fake their address. `GQ_WEBHOOK_ALLOWED_IPS` is
+matched against the resulting visitor address. Apply changes with `docker compose up -d`.
+
+### 5. Updating to a new version
+
+```bash
+git pull
+docker compose build
+docker compose up -d
+```
+
+Uploaded files and database data are kept. If the backend then refuses to start
+because the database is missing columns, run
+`docker compose run --rm backend python -m app.db.upgrade_existing_db` once and
+`docker compose up -d` again.
+
+### 6. Everyday commands
+
+| Task | Command |
+|---|---|
+| Status | `docker compose ps` |
+| Logs | `docker compose logs -f backend` (or `frontend`) |
+| Restart | `docker compose restart` |
+| Stop (keeps data and uploads) | `docker compose down` |
+| Back up uploaded documents | `docker run --rm -v nmims-verification_uploads:/data:ro -v "$PWD":/backup alpine tar czf /backup/uploads-$(date +%F).tar.gz -C /data .` |
+| Back up the Docker database (local-db only) | `docker compose -f docker-compose.yml -f docker-compose.local-db.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > nmims-$(date +%F).sql` |
+
+Never run `docker compose down -v` on a live server: `-v` deletes the uploads volume
+and the Docker database.
+
+### Troubleshooting
+
+- **The backend keeps restarting.** Check `docker compose logs backend`. "The database
+  is missing ... column(s)" means the seed (new database) or `upgrade_existing_db`
+  (older database) has not been run. A connection error usually means `DATABASE_URL`
+  says `localhost`; use `host.docker.internal` or the database server's address.
+- **"Pool overlaps with other one on this address space"** when starting: another
+  Docker network already uses `172.28.5.0/24`. Choose a free range and change
+  `DOCKER_SUBNET`, `DOCKER_GATEWAY`, `DOCKER_IP_RANGE` and `NGINX_IP` together in
+  `.env`. A second copy of the stack on the same server also needs its own range,
+  its own `HTTP_PORT` and its own project name (`docker compose -p <name> ...`).
+- **Logging in does not stay signed in.** The site must be served over HTTPS.
+- **The site loads but data does not.** Run `docker compose ps`: the website waits for
+  the backend to be healthy. Then check the backend logs.
+
 ## Deploying the backend
+
+Manual deployment without Docker. For containers, see [Docker deployment](#docker-deployment).
 
 ```bash
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-server-header
@@ -300,7 +485,8 @@ Two things to get right:
 not read at runtime. Vite's `.env.local` overrides `.env` in *every* mode,
 including `build`, so a local-development override will silently end up in a
 production bundle. Remove or rename `frontend/.env.local` before building for
-deployment, then confirm:
+deployment, then confirm (the Docker image builds with `VITE_API_URL=/api` and never
+copies `.env.local`, so this does not apply there):
 
 ```bash
 grep -o 'https\?://[^"]*/api' dist/assets/index-*.js   # expect your production API URL

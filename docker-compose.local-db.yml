@@ -1,0 +1,41 @@
+# Optional: PostgreSQL in Docker, for development and testing.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.local-db.yml up -d
+#
+# Convenient for quick, isolated environments. For production prefer a managed
+# or separately administered PostgreSQL: data lives only in the "pgdata" volume
+# below, so backups, upgrades and monitoring are your responsibility.
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nmims}
+      POSTGRES_USER: ${POSTGRES_USER:-nmims_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (letters, digits, - and _ only)}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - app
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  backend:
+    environment:
+      # Overrides DATABASE_URL from backend/.env.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-nmims_app}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-nmims}
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

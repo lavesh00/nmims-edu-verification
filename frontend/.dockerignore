@@ -1,0 +1,9 @@
+node_modules
+dist
+.vite
+*.log
+# Never bake local settings into the image (e.g. .env.local points at localhost).
+.env
+.env.*
+!.env.example
+Dockerfile
