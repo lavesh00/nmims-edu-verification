@@ -35,7 +35,8 @@ from app.models.schemas import (
     AdminCreate, AgencyFeeExemption, AgencyReject, ForwardRequest, RejectRequest,
 )
 from app.services.email_service import (
-    send_rejection_email, send_approval_email, send_forward_email
+    send_rejection_email, send_approval_email, send_forward_email,
+    send_agency_approval_email, send_agency_rejection_email,
 )
 from app.config import UPLOAD_DIR, FRONTEND_URL, MAX_FILE_SIZE
 from app.security import (
@@ -1145,9 +1146,24 @@ def get_agencies(admin=Depends(get_current_admin), conn=Depends(get_db)):
     }
 
 
+def _get_agency_for_decision(conn, agency_id: str):
+    """Fetch the fields an approve/reject decision needs, or 404."""
+    agency = execute_query(
+        conn,
+        """SELECT id, legal_name, contact_first_name, contact_last_name, contact_email, registration_status
+           FROM agencies WHERE id = %s""",
+        (agency_id,),
+        fetch_one=True,
+    )
+    if not agency:
+        raise HTTPException(status_code=404, detail="Agency not found")
+    return agency
+
+
 @router.patch("/agencies/{agency_id}/approve")
 def approve_agency(agency_id: str, admin=Depends(get_current_admin), conn=Depends(get_db)):
-    """Approve an agency registration."""
+    """Approve an agency registration and email the agency."""
+    agency = _get_agency_for_decision(conn, agency_id)
     now = datetime.now(timezone.utc)
     execute_query(
         conn,
@@ -1156,12 +1172,20 @@ def approve_agency(agency_id: str, admin=Depends(get_current_admin), conn=Depend
         (str(admin["id"]), now, now, agency_id),
     )
     conn.commit()
+    # Re-approving an already approved agency does not email it again.
+    if agency["registration_status"] != "Approved":
+        send_agency_approval_email(
+            agency["contact_email"],
+            f"{agency['contact_first_name']} {agency['contact_last_name']}",
+            agency["legal_name"],
+        )
     return {"message": "Agency approved successfully"}
 
 
 @router.patch("/agencies/{agency_id}/reject")
 def reject_agency(agency_id: str, data: AgencyReject, admin=Depends(get_current_admin), conn=Depends(get_db)):
-    """Reject an agency registration with remarks."""
+    """Reject an agency registration with remarks and email the agency."""
+    agency = _get_agency_for_decision(conn, agency_id)
     now = datetime.now(timezone.utc)
     execute_query(
         conn,
@@ -1170,6 +1194,13 @@ def reject_agency(agency_id: str, data: AgencyReject, admin=Depends(get_current_
         (str(admin["id"]), now, data.remarks, now, agency_id),
     )
     conn.commit()
+    # Remarks may be revised on a repeat rejection, so the email is always sent.
+    send_agency_rejection_email(
+        agency["contact_email"],
+        f"{agency['contact_first_name']} {agency['contact_last_name']}",
+        agency["legal_name"],
+        data.remarks,
+    )
     return {"message": "Agency rejected", "remarks": data.remarks}
 
 

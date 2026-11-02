@@ -26,6 +26,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from app.config import MAX_FILE_SIZE, JWT_EXPIRATION_HOURS, IS_DEV
 
 from app.rate_limit import limiter
+from app.services.email_service import send_agency_registration_email
 from app.security import (
     ALLOWED_ID_PROOF_EXTENSIONS,
     read_upload_limited,
@@ -230,6 +231,13 @@ def agency_register(
     )
 
     conn.commit()
+
+    # Sent after commit so the acknowledgement only goes out for a saved account.
+    send_agency_registration_email(
+        agency["contact_email"],
+        f"{agency['contact_first_name']} {agency['contact_last_name']}",
+        agency["legal_name"],
+    )
 
     # Unauthenticated caller, and the page only shows the message: no account
     # id, and nothing echoed back that the caller just typed.

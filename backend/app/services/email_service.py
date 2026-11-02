@@ -311,3 +311,102 @@ def send_password_reset_email(to_email: str, user_name: str, token: str):
     </body></html>
     """
     _send_email(to_email, subject, html)
+
+
+# ── Third-party agency account emails ──
+
+def send_agency_registration_email(to_email: str, contact_name: str, legal_name: str):
+    """Acknowledge a new agency registration that is awaiting admin approval."""
+    subject = "NMIMS Verification - Agency Registration Received"
+    html = f"""
+    <html><body style="font-family: Arial, sans-serif; margin: 20px; color: #333;">
+    <div style="max-width: 600px; margin: 0 auto;">
+        <h2 style="color: #CF0015; border-bottom: 2px solid #CF0015; padding-bottom: 10px;">
+            SVKM's NMIMS - Education Verification Portal
+        </h2>
+        <p>Dear {_e(contact_name)},</p>
+        <p>Thank you for registering <strong>{_e(legal_name)}</strong> as a third-party verification agency.
+        We have received your registration and it is now <strong>pending review</strong> by the NMIMS admin team.</p>
+        <div style="background: #fff8e1; border-left: 4px solid #ff9800; padding: 12px; margin: 16px 0;">
+            <strong>Status: PENDING APPROVAL</strong><br>
+            You will not be able to log in until your registration has been approved.
+        </div>
+        <div style="background: #f9f9f9; border-left: 4px solid #CF0015; padding: 12px; margin: 16px 0;">
+            <strong>What happens next?</strong>
+            <ol style="margin: 8px 0 0 0; padding-left: 20px; font-size: 14px; color: #555;">
+                <li>Our team will review your agency details and ID proof.</li>
+                <li>You will receive an email at this address once a decision has been made.</li>
+                <li>After approval, you can log in with this email address and the password you chose.</li>
+            </ol>
+        </div>
+        <p style="font-size: 13px; color: #888; margin-top: 24px; border-top: 1px solid #eee; padding-top: 12px;">
+            If you did not register on the NMIMS Verification Portal, please ignore this email.<br>
+            Regards,<br><strong>NMIMS Verification Team</strong>
+        </p>
+    </div>
+    </body></html>
+    """
+    _send_email(to_email, subject, html)
+
+
+def send_agency_approval_email(to_email: str, contact_name: str, legal_name: str):
+    """Tell an agency its registration was approved and it can now log in."""
+    login_url = f"{FRONTEND_URL}/third-party/login"
+    subject = "NMIMS Verification - Agency Registration Approved"
+    html = f"""
+    <html><body style="font-family: Arial, sans-serif; margin: 20px; color: #333;">
+    <div style="max-width: 600px; margin: 0 auto;">
+        <h2 style="color: #CF0015; border-bottom: 2px solid #CF0015; padding-bottom: 10px;">
+            SVKM's NMIMS - Education Verification Portal
+        </h2>
+        <p>Dear {_e(contact_name)},</p>
+        <p>We are pleased to inform you that the registration of <strong>{_e(legal_name)}</strong>
+        has been <strong style="color: green;">approved</strong>.</p>
+        <div style="background: #e8f5e9; border-left: 4px solid #4caf50; padding: 12px; margin: 16px 0;">
+            <strong>Status: APPROVED</strong><br>
+            Your agency account is now active. You can log in and submit verification requests.
+        </div>
+        <div style="text-align: center; margin: 24px 0;">
+            <a href="{login_url}"
+               style="background: #CF0015; color: #fff; padding: 12px 32px; text-decoration: none;
+                      border-radius: 6px; font-weight: bold; display: inline-block;">
+                Login to Portal
+            </a>
+        </div>
+        <p style="font-size: 13px; color: #666;">
+            Log in with this email address and the password you set during registration.
+            If you have forgotten it, use the "Forgot Password?" option on the login page.<br>
+            Or copy this link into your browser: <a href="{login_url}">{login_url}</a>
+        </p>
+        <p style="font-size: 13px; color: #888; margin-top: 24px; border-top: 1px solid #eee; padding-top: 12px;">
+            Regards,<br><strong>NMIMS Verification Team</strong>
+        </p>
+    </div>
+    </body></html>
+    """
+    _send_email(to_email, subject, html)
+
+
+def send_agency_rejection_email(to_email: str, contact_name: str, legal_name: str, remarks: str):
+    """Tell an agency its registration was rejected, with the admin's remarks."""
+    subject = "NMIMS Verification - Agency Registration Rejected"
+    html = f"""
+    <html><body style="font-family: Arial, sans-serif; margin: 20px; color: #333;">
+    <div style="max-width: 600px; margin: 0 auto;">
+        <h2 style="color: #CF0015; border-bottom: 2px solid #CF0015; padding-bottom: 10px;">
+            SVKM's NMIMS - Education Verification Portal
+        </h2>
+        <p>Dear {_e(contact_name)},</p>
+        <p>We regret to inform you that the registration of <strong>{_e(legal_name)}</strong>
+        as a third-party verification agency has been <strong style="color: red;">rejected</strong>.</p>
+        <div style="background: #fff3f3; border-left: 4px solid #f44336; padding: 12px; margin: 16px 0;">
+            <strong>Reason:</strong> {_e(remarks)}
+        </div>
+        <p>If you believe this was in error or would like more information, please contact the Examination Department.</p>
+        <p style="font-size: 13px; color: #888; margin-top: 24px; border-top: 1px solid #eee; padding-top: 12px;">
+            Regards,<br><strong>NMIMS Verification Team</strong>
+        </p>
+    </div>
+    </body></html>
+    """
+    _send_email(to_email, subject, html)
